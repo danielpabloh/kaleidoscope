@@ -1,0 +1,1620 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caleidoscopio</title>
+<style>
+  :root {
+    --bg: #0d0e14;
+    --panel: #161822;
+    --panel-edge: #262a3a;
+    --text: #e8e9f0;
+    --muted: #9297ab;
+    --accent: #7cc4ff;
+    --track: #2b3044;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.4 system-ui, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+  }
+  [hidden] { display: none !important; }
+  aside {
+    flex: 0 0 300px;
+    padding: 20px;
+    background: var(--panel);
+    border-right: 1px solid var(--panel-edge);
+    overflow-y: auto;
+  }
+  h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; letter-spacing: .02em; }
+  .sub { margin: 0 0 20px; color: var(--muted); font-size: 12.5px; }
+  .ctl { margin-bottom: 18px; }
+  .ctl-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; gap: 8px; }
+  .ctl-head label, .ctl-head .lbl { font-weight: 500; }
+  output { font-variant-numeric: tabular-nums; color: var(--accent); white-space: nowrap; }
+  .hint { margin-top: 4px; color: var(--muted); font-size: 12px; }
+  input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
+  hr { border: 0; border-top: 1px solid var(--panel-edge); margin: 18px 0; }
+  select {
+    width: 100%; padding: 7px 8px; border-radius: 6px; font: inherit;
+    border: 1px solid var(--panel-edge); background: #1f2231; color: var(--text);
+  }
+
+  /* dual-thumb (low/high) slider */
+  .dual { position: relative; height: 22px; }
+  .dual-track {
+    position: absolute; left: 0; right: 0; top: 9px; height: 4px;
+    background: var(--track); border-radius: 2px;
+  }
+  .dual-fill { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 2px; }
+  .dual input[type=range] {
+    position: absolute; left: 0; top: 0; width: 100%; height: 22px;
+    -webkit-appearance: none; appearance: none;
+    background: transparent; pointer-events: none;
+  }
+  .dual input[type=range]::-webkit-slider-runnable-track { background: transparent; height: 22px; }
+  .dual input[type=range]::-moz-range-track { background: transparent; height: 22px; }
+  .dual input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; pointer-events: auto;
+    width: 16px; height: 16px; margin-top: 3px; border-radius: 50%;
+    background: var(--accent); border: 2px solid var(--panel); cursor: pointer;
+  }
+  .dual input[type=range]::-moz-range-thumb {
+    pointer-events: auto;
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--accent); border: 2px solid var(--panel); cursor: pointer;
+  }
+  .dual input[type=range]:focus-visible { outline: none; }
+  .dual input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(124,196,255,.4); }
+  .dual input[type=range]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px rgba(124,196,255,.4); }
+
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btns.one { grid-template-columns: 1fr; }
+  button {
+    padding: 8px 10px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--panel-edge); background: #1f2231; color: var(--text);
+    font: inherit;
+  }
+  button:hover { background: #282c40; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button.primary { background: #24405c; border-color: #35618a; }
+  button.primary:hover { background: #2c4d6e; }
+  button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  /* buttons carry both an icon and a label: labels on wide screens, icons on phones */
+  .ico { display: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  #quick { margin-bottom: 18px; }
+  #moreBtn { display: none; }
+  .quickbtns { grid-template-columns: 1fr 1fr; }
+  #pausedTools {
+    margin-bottom: 18px; padding: 12px; border-radius: 8px;
+    background: #1b1e2c; border: 1px solid var(--panel-edge);
+  }
+  #pausedTools .ctl { margin-bottom: 12px; }
+  .mob-only { display: none; }
+
+  main { flex: 1; position: relative; min-width: 0; }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #inset {
+    position: absolute; left: 14px; bottom: 14px; width: 160px; height: 160px;
+    border-radius: 8px; background: rgba(22,24,34,.85); border: 1px solid var(--panel-edge);
+  }
+  #stats {
+    position: absolute; left: 8px; top: 8px; padding: 4px 7px; border-radius: 4px; pointer-events: none;
+    font: 11px/1.35 ui-monospace, Consolas, monospace; white-space: pre; color: #9f9; background: rgba(0,0,0,.65);
+  }
+  #motionNote {
+    position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: max-content; max-width: 92%;
+    padding: 8px 12px; border-radius: 10px; text-align: center; font-size: 12.5px;
+    color: #ffe9b0; background: rgba(60,44,10,.92); border: 1px solid #8a6a1c;
+  }
+  #motionAsk {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    padding: 10px 16px; border-radius: 20px; background: rgba(36,64,92,.95); border-color: #35618a;
+    white-space: nowrap;
+  }
+
+  #lever {
+    position: absolute; right: 18px; top: 50%; transform: translateY(-50%);
+    height: min(70%, 420px); width: 44px;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    touch-action: none; user-select: none; cursor: grab; outline: none;
+  }
+  #lever.dragging { cursor: grabbing; }
+  .lever-cap { color: var(--muted); font-size: 18px; line-height: 1; }
+  #leverTrack {
+    position: relative; flex: 1; width: 10px; border-radius: 5px;
+    background: var(--track); border: 1px solid var(--panel-edge);
+  }
+  #leverMid { position: absolute; left: -7px; right: -7px; top: 50%; height: 2px; margin-top: -1px; background: var(--muted); }
+  #leverFill { position: absolute; left: 0; right: 0; background: var(--accent); border-radius: 5px; opacity: .7; }
+  #leverThumb {
+    position: absolute; left: 50%; top: 50%; width: 34px; height: 22px; margin: -11px 0 0 -17px;
+    border-radius: 6px; background: var(--accent); border: 2px solid var(--bg);
+    box-shadow: 0 2px 8px rgba(0,0,0,.5);
+  }
+  #lever:focus-visible #leverThumb { box-shadow: 0 0 0 3px rgba(124,196,255,.45); }
+
+  /* With a working tilt sensor the device itself is the lever and the shaker. */
+  body.has-motion #lever, body.has-motion #shake { display: none; }
+
+  /* ---- phone layout: kaleidoscope in a square on top, settings bar below */
+  @media (max-width: 760px) {
+    body { flex-direction: column-reverse; }
+    main { flex: none; width: 100%; height: min(100vw, 62dvh); }
+    aside {
+      flex: 1; min-height: 0; padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+      border-right: 0; border-top: 1px solid var(--panel-edge);
+    }
+    .intro { display: none; }
+    #quick { margin-bottom: 8px; }
+    #quick .ctl { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+    #quick .ctl-head { flex: 0 0 40%; margin: 0; }
+    input[type=range] { height: 32px; }
+    .dual, .dual input[type=range] { height: 32px; }
+    .dual-track { top: 14px; }
+    .dual input[type=range]::-webkit-slider-runnable-track { height: 32px; }
+    .dual input[type=range]::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: 5px; }
+    .dual input[type=range]::-moz-range-thumb { width: 18px; height: 18px; }
+    #quick .btns { grid-template-columns: 1fr 1fr 1fr; margin-top: 6px; }
+    button .ico { display: block; margin: 0 auto; }
+    button .txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    button { position: relative; padding: 9px 10px; }
+    .btns.tools { grid-template-columns: 1fr 1fr 1fr; }
+    #moreBtn { display: block; }
+    #more { display: none; padding-top: 10px; }
+    body.expanded #more { display: block; }
+    #pausedTools { margin: 8px 0; }
+    .ctl { margin-bottom: 12px; }
+    hr { margin: 12px 0; }
+    #inset { left: 8px; bottom: 8px; width: 84px; height: 84px; }
+    #lever { right: 4px; height: 62%; width: 40px; }
+    body.has-motion .mob-only { display: block; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></symbol>
+    <symbol id="i-drum" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 21L8.6 12.4a8 8 0 0 1 6.8 0z"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-recolor" viewBox="0 0 24 24"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/></symbol>
+    <symbol id="i-reshape" viewBox="0 0 24 24"><path d="M7 3l4 7H3z"/><circle cx="17" cy="6.5" r="3.5"/><rect x="4" y="14" width="7" height="7" rx="1"/><path d="M17 13.5l3.5 3.5-3.5 3.5-3.5-3.5z"/></symbol>
+    <symbol id="i-shake" viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16" rx="2"/><path d="M4.5 8v8M19.5 8v8M1.5 10.5v3M22.5 10.5v3"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+  </defs>
+</svg>
+<aside id="panel">
+  <div class="intro">
+    <h1 data-i18n="title">Kaleidoscope</h1>
+    <p class="sub" data-i18n="sub"></p>
+  </div>
+
+  <div id="quick">
+    <div class="ctl">
+      <div class="ctl-head"><label for="mirrors" data-i18n="mirrors">Mirrors</label><output id="mirrorsOut"></output></div>
+      <input type="range" id="mirrors" min="3" max="12" step="1" value="3">
+    </div>
+    <div class="ctl">
+      <div class="ctl-head"><label for="colors" data-i18n="colors">Colors</label><output id="colorsOut"></output></div>
+      <input type="range" id="colors" min="2" max="16" step="1" value="5">
+    </div>
+    <div class="ctl">
+      <div class="ctl-head"><label for="count" data-i18n="particles">Particles</label><output id="countOut"></output></div>
+      <input type="range" id="count" min="50" max="240" step="1" value="180">
+    </div>
+    <div class="btns quickbtns">
+      <button id="pause" type="button" class="primary"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pause"/></svg><span class="txt"></span></button>
+      <button id="showInset" type="button" aria-pressed="true" data-i18n-aria="showDrum"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-drum"/></svg><span class="txt" data-i18n="showDrum"></span></button>
+      <button id="moreBtn" type="button" aria-expanded="false" aria-controls="more"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more"/></svg><span class="txt"></span></button>
+    </div>
+  </div>
+
+  <div id="pausedTools" hidden>
+    <div class="ctl">
+      <div class="ctl-head"><label for="scrub" data-i18n="time">Rewind / advance</label><output id="scrubOut"></output></div>
+      <input type="range" id="scrub" min="-3600" max="3600" step="1" value="0">
+    </div>
+    <div class="btns one"><button id="save" type="button" data-i18n-aria="save"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-save"/></svg><span class="txt" data-i18n="save"></span></button></div>
+  </div>
+
+  <div id="more">
+    <p class="hint mob-only" data-i18n="tiltHint" style="margin:0 0 12px"></p>
+
+    <div class="ctl">
+      <div class="ctl-head"><span class="lbl" data-i18n="size">Particle size</span><output id="sizeOut"></output></div>
+      <div class="dual" id="sizeDual">
+        <div class="dual-track"><div class="dual-fill" id="sizeFill"></div></div>
+        <input type="range" id="sizeLo" min="10" max="100" step="1" value="65" data-i18n-aria="sizeLo">
+        <input type="range" id="sizeHi" min="10" max="100" step="1" value="100" data-i18n-aria="sizeHi">
+      </div>
+      <div class="hint" data-i18n="sizeHint"></div>
+    </div>
+
+    <div class="ctl">
+      <div class="ctl-head"><label for="drum" data-i18n="drum">Tumbler radius</label><output id="drumOut"></output></div>
+      <input type="range" id="drum" min="60" max="200" step="1" value="100">
+      <div class="hint" data-i18n="drumHint"></div>
+    </div>
+
+    <div class="ctl">
+      <div class="ctl-head"><label for="grav" data-i18n="gravity">Gravity</label><output id="gravOut"></output></div>
+      <input type="range" id="grav" min="0" max="100" step="1" value="50">
+    </div>
+
+    <div class="ctl">
+      <div class="ctl-head"><label for="light" data-i18n="light">Backlight</label><output id="lightOut"></output></div>
+      <input type="range" id="light" min="20" max="100" step="1" value="100">
+    </div>
+
+    <div class="btns tools">
+      <button id="recolor" type="button" data-i18n-aria="recolor"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-recolor"/></svg><span class="txt" data-i18n="recolor"></span></button>
+      <button id="reshape" type="button" data-i18n-aria="reshape"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-reshape"/></svg><span class="txt" data-i18n="reshape"></span></button>
+      <button id="shake" type="button" data-i18n-aria="shake"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shake"/></svg><span class="txt" data-i18n="shake"></span></button>
+    </div>
+
+    <div style="height:18px"></div>
+
+    <div class="ctl">
+      <div class="ctl-head"><label for="lang" data-i18n="language">Language</label></div>
+      <select id="lang">
+        <option value="es">Español</option>
+        <option value="en">English</option>
+      </select>
+    </div>
+  </div>
+</aside>
+
+<main id="stage">
+  <canvas id="view"></canvas>
+  <canvas id="inset"></canvas>
+  <div id="lever" role="slider" tabindex="0" aria-orientation="vertical" data-i18n-aria="lever"
+       aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+    <span class="lever-cap">&#8635;</span>
+    <div id="leverTrack"><div id="leverMid"></div><div id="leverFill"></div><div id="leverThumb"></div></div>
+    <span class="lever-cap">&#8634;</span>
+  </div>
+  <div id="stats" hidden></div>
+  <div id="motionNote" hidden data-i18n="motionBlocked"></div>
+  <button id="motionAsk" type="button" hidden data-i18n="enableMotion">Tap to enable tilt and shake</button>
+</main>
+
+<script>
+"use strict";
+// ==PHYSICS-START==
+// A small 2D rigid-body engine: convex and compound polygons, SAT collision with
+// clipped two-point manifolds, sequential impulses with friction and restitution.
+// Units: the kaleidoscope radius is R = 1000, so a particle of "size" s has diameter s
+// (size 100 = 10% of the radius). The tumbler (drum) has its own radius, sim.radius.
+const R = 1000;
+const BEVEL = 0.7;      // default top face of a piece: its outline scaled by this
+const TAU = Math.PI * 2;
+// ax, ay: extra acceleration on every piece, used when the device is shaken
+const sim = { gravity: 1500, omega: 0, radius: R, ax: 0, ay: 0 };
+const bodies = [];      // loose particles
+const paddles = [];     // lifters fixed to the rotating drum wall
+let all = [];           // bodies + paddles, for the pair loop
+const contacts = [];
+// The drum wall: an immovable body at the origin that spins, so wall friction drags particles.
+const wall = { id: 1023, x: 0, y: 0, vx: 0, vy: 0, w: 0, im: 0, ii: 0, em: 0, ei: 0 };
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const randInt = (a, b) => Math.floor(rand(a, b + 1));
+
+function signedArea(p) {
+  let s = 0;
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length];
+    s += a.x * b.y - b.x * a.y;
+  }
+  return s / 2;
+}
+function oriented(p) { return signedArea(p) < 0 ? p.slice().reverse() : p; }
+
+function convexHull(pts) {
+  const p = pts.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower = [], upper = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop();
+    lower.push(q);
+  }
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop();
+    upper.push(q);
+  }
+  lower.pop(); upper.pop();
+  return lower.concat(upper);
+}
+
+// Points around the origin at irregular angular steps (every step is below 180 degrees for n >= 5).
+function ringPoints(n, radiusAt) {
+  const gaps = [];
+  let sum = 0;
+  for (let i = 0; i < n; i++) { gaps.push(rand(0.6, 1.4)); sum += gaps[i]; }
+  const pts = [];
+  let a = rand(0, TAU);
+  for (let i = 0; i < n; i++) {
+    const r = radiusAt(i);
+    pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+    a += gaps[i] / sum * TAU;
+  }
+  return pts;
+}
+// A polygon that is star-shaped around the origin splits into one triangle per edge.
+function fan(pts) {
+  const o = { x: 0, y: 0 };
+  return pts.map((p, i) => [o, p, pts[(i + 1) % pts.length]]);
+}
+// Random stretch and shear. Affine maps keep convex parts convex.
+function warp(shape, minStretch) {
+  const sx = rand(minStretch, 1), sh = rand(-0.4, 0.4);
+  const f = v => ({ x: v.x * sx + v.y * sh, y: v.y });
+  const out = { parts: shape.parts.map(p => p.map(f)), outline: shape.outline.map(f) };
+  if (shape.inset) out.inset = shape.inset.map(f);
+  return out;
+}
+
+// Random shape as { parts: convex polygons, outline: polygon to draw, inset?: top-face polygon }, any scale.
+function randomShape() {
+  const t = Math.random();
+  if (t < 0.16) {                       // irregular convex polygon
+    const pts = ringPoints(randInt(3, 7), () => 1);
+    return warp({ parts: [pts], outline: pts }, 0.4);
+  }
+  if (t < 0.27) {                       // pebble: hull of random points
+    let h;
+    do {
+      const pts = [];
+      for (let i = 0; i < 10; i++) {
+        const a = rand(0, TAU), r = Math.sqrt(Math.random());
+        pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+      }
+      h = convexHull(pts);
+    } while (h.length < 3 || Math.abs(signedArea(h)) < 0.3);
+    return { parts: [h], outline: h };
+  }
+  if (t < 0.35) {                       // bead: disc or ellipse
+    const sy = rand(0.5, 1), pts = [];
+    for (let i = 0; i < 16; i++) pts.push({ x: Math.cos(i / 16 * TAU), y: Math.sin(i / 16 * TAU) * sy });
+    return { parts: [pts], outline: pts };
+  }
+  if (t < 0.42) {                       // rod or lozenge
+    const hw = rand(0.1, 0.3);
+    const pts = [{ x: -1, y: -hw }, { x: 1, y: -hw }, { x: 1, y: hw }, { x: -1, y: hw }];
+    return warp({ parts: [pts], outline: pts }, 1);
+  }
+  if (t < 0.64) {                       // jagged shard: concave, random radius at every corner
+    const pts = ringPoints(randInt(5, 11), () => rand(0.28, 1));
+    return warp({ parts: fan(pts), outline: pts }, 0.55);
+  }
+  if (t < 0.78) {                       // star with uneven spikes
+    const k = randInt(3, 8), deep = rand(0.25, 0.55);
+    const pts = ringPoints(2 * k, i => i % 2 ? rand(deep * 0.8, deep * 1.15) : rand(0.6, 1));
+    return warp({ parts: fan(pts), outline: pts }, 0.6);
+  }
+  if (t < 0.9) {                        // crescent (tapered) or C-shaped band, built from quads between rays
+    const m = 8, half = rand(0.9, 2.3), w = rand(0.3, 0.6), taper = Math.random() < 0.6;
+    const outer = [], inner = [], thick = [];
+    for (let i = 0; i <= m; i++) {
+      const a = -half + 2 * half * i / m;
+      const th = w * (taper ? Math.sin(Math.PI * i / m) : 1);
+      const tip = taper && (i === 0 || i === m);
+      thick.push(tip ? 0 : th);
+      outer.push({ x: Math.cos(a), y: Math.sin(a) });
+      inner.push(tip ? outer[i] : { x: Math.cos(a) * (1 - th), y: Math.sin(a) * (1 - th) });
+    }
+    const parts = [];
+    for (let i = 0; i < m; i++) {
+      const q = [outer[i], outer[i + 1]];
+      if (inner[i + 1] !== outer[i + 1]) q.push(inner[i + 1]);
+      if (inner[i] !== outer[i]) q.push(inner[i]);
+      parts.push(q);
+    }
+    const outline = [], inset = [];
+    const at = (i, k) => ({ x: outer[i].x * (1 - k * thick[i]), y: outer[i].y * (1 - k * thick[i]) });
+    for (let i = 0; i <= m; i++) { outline.push(outer[i]); inset.push(at(i, 0.28)); }
+    for (let i = m; i >= 0; i--) {
+      if (inner[i] === outer[i]) continue;
+      outline.push(inner[i]); inset.push(at(i, 0.72));
+    }
+    return warp({ parts, outline, inset }, 0.7);
+  }
+  if (t < 0.95) {                       // teardrop
+    const pts = [{ x: rand(1.2, 1.9), y: 0 }];
+    for (let a = 50; a <= 310; a += 20) pts.push({ x: Math.cos(a * Math.PI / 180) * 0.6, y: Math.sin(a * Math.PI / 180) * 0.6 });
+    const h = convexHull(pts);
+    return { parts: [h], outline: h };
+  }
+  const span = rand(1, Math.PI), pts = [{ x: 0, y: 0 }];      // pie slice up to a half disc
+  for (let i = 0; i <= 8; i++) pts.push({ x: Math.cos(span * i / 8), y: Math.sin(span * i / 8) });
+  return warp({ parts: [pts], outline: pts }, 0.7);
+}
+
+// Centre the shape on its centroid, scale it to bounding radius 1 and
+// compute its area and moment of inertia at that unit scale.
+function normalizeShape(shape) {
+  let parts = shape.parts.map(oriented);
+  let A = 0, cx = 0, cy = 0;
+  for (const p of parts) {
+    for (let i = 0; i < p.length; i++) {
+      const a = p[i], b = p[(i + 1) % p.length], c = a.x * b.y - b.x * a.y;
+      A += c / 2; cx += (a.x + b.x) * c / 6; cy += (a.y + b.y) * c / 6;
+    }
+  }
+  cx /= A; cy /= A;
+  let maxR = 0;
+  for (const p of parts) for (const v of p) maxR = Math.max(maxR, Math.hypot(v.x - cx, v.y - cy));
+  const f = v => ({ x: (v.x - cx) / maxR, y: (v.y - cy) / maxR });
+  parts = parts.map(p => p.map(f));
+  let area = 0, inertia = 0;
+  for (const p of parts) {
+    for (let i = 0; i < p.length; i++) {
+      const a = p[i], b = p[(i + 1) % p.length], c = a.x * b.y - b.x * a.y;
+      area += c / 2;
+      inertia += c * (a.x * a.x + a.x * b.x + b.x * b.x + a.y * a.y + a.y * b.y + b.y * b.y) / 12;
+    }
+  }
+  let outline = shape.outline.map(f);
+  let inset = shape.inset ? shape.inset.map(f) : outline.map(v => ({ x: v.x * BEVEL, y: v.y * BEVEL }));
+  if (signedArea(outline) < 0) { outline.reverse(); inset.reverse(); }
+  // An edge whose midpoint is not on the outline is interior to the compound shape.
+  const onOutline = (mx, my) => {
+    for (let i = 0; i < outline.length; i++) {
+      const a = outline[i], b = outline[(i + 1) % outline.length];
+      const ex = b.x - a.x, ey = b.y - a.y, l2 = ex * ex + ey * ey || 1;
+      const u = Math.max(0, Math.min(1, ((mx - a.x) * ex + (my - a.y) * ey) / l2));
+      if (Math.hypot(mx - a.x - u * ex, my - a.y - u * ey) < 1e-6) return true;
+    }
+    return false;
+  };
+  const internal = parts.map(p => p.map((a, i) => {
+    const b = p[(i + 1) % p.length];
+    return !onOutline((a.x + b.x) / 2, (a.y + b.y) / 2);
+  }));
+  return { parts, internal, outline, inset, area, inertia };
+}
+
+function buildParts(unitParts, internal) {
+  return unitParts.map((u, k) => {
+    const n = u.length, ln = [];
+    for (let i = 0; i < n; i++) {
+      const a = u[i], b = u[(i + 1) % n];
+      const ex = b.x - a.x, ey = b.y - a.y, l = Math.hypot(ex, ey) || 1;
+      ln.push({ x: ey / l, y: -ex / l });      // outward normal for positive winding
+    }
+    let ux = 0, uy = 0, ur = 0;
+    for (const v of u) { ux += v.x / n; uy += v.y / n; }
+    for (const v of u) ur = Math.max(ur, Math.hypot(v.x - ux, v.y - uy));
+    return {
+      idx: k, ux, uy, ur, lx: ux, ly: uy, rad: ur, wx: 0, wy: 0,
+      internal: internal ? internal[k] : u.map(() => false),
+      unit: u, ln,
+      lv: u.map(v => ({ x: v.x, y: v.y })),
+      wv: u.map(() => ({ x: 0, y: 0 })),
+      wn: u.map(() => ({ x: 0, y: 0 })),
+    };
+  });
+}
+
+function setShape(b, shape) {
+  b.shape = shape;
+  b.parts = buildParts(shape.parts, shape.internal);
+  b.outline = shape.outline.map(() => ({ x: 0, y: 0 }));
+  b.inset = shape.inset.map(() => ({ x: 0, y: 0 }));
+}
+
+// Size is the particle's diameter; b.u in [0,1] places it inside the [lo, hi] range.
+function applySize(b, lo, hi) {
+  const s = (lo + b.u * (hi - lo)) / 2;
+  b.r = s;
+  for (const p of b.parts) {
+    p.lx = p.ux * s; p.ly = p.uy * s; p.rad = p.ur * s;
+    for (let i = 0; i < p.lv.length; i++) { p.lv[i].x = p.unit[i].x * s; p.lv[i].y = p.unit[i].y * s; }
+  }
+  b.im = 1 / (b.shape.area * s * s);
+  b.ii = 1 / (b.shape.inertia * s * s * s * s);
+}
+
+function placeRandomly(b) {
+  const a = rand(0, TAU), d = 0.8 * sim.radius * Math.sqrt(Math.random());
+  b.x = Math.cos(a) * d; b.y = Math.sin(a) * d; b.a = rand(0, TAU);
+  b.vx = 0; b.vy = 0; b.w = 0;
+}
+
+function makeBody(lo, hi) {
+  const b = { x: 0, y: 0, a: 0, vx: 0, vy: 0, w: 0, im: 0, ii: 0, em: 0, ei: 0, r: 1, u: Math.random(), ci: 0, asleep: false, still: 0, wake: false, ax: 0, ay: 0, aa: 0 };
+  setShape(b, normalizeShape(randomShape()));
+  applySize(b, lo, hi);
+  placeRandomly(b);
+  return b;
+}
+
+function setCount(n, lo, hi) {
+  while (bodies.length > n) bodies.pop();
+  while (bodies.length < n) bodies.push(makeBody(lo, hi));
+  bodies.forEach((b, i) => { b.id = i; });
+  all = bodies.concat(paddles);
+}
+function wakeAll() { for (const b of bodies) { b.asleep = false; b.still = 0; } }
+function setSizeRange(lo, hi) { for (const b of bodies) applySize(b, lo, hi); wakeAll(); }
+function reshapeAll(lo, hi) {
+  for (const b of bodies) { b.u = Math.random(); setShape(b, normalizeShape(randomShape())); applySize(b, lo, hi); }
+  wakeAll();
+}
+function shake() {
+  wakeAll();
+  for (const b of bodies) { b.vx += rand(-2200, 2200); b.vy += rand(-2200, 2200); b.w += rand(-12, 12); }
+}
+
+const PADDLE_LEN = 220, PADDLE_HALF_W = 16;
+function makePaddles(n) {
+  for (let k = 0; k < n; k++) {
+    const hl = PADDLE_LEN / 2;
+    const unit = [{ x: -hl, y: -PADDLE_HALF_W }, { x: hl, y: -PADDLE_HALF_W }, { x: hl, y: PADDLE_HALF_W }, { x: -hl, y: PADDLE_HALF_W }];
+    const b = { x: 0, y: 0, a: k / n * TAU, vx: 0, vy: 0, w: 0, im: 0, ii: 0, em: 0, ei: 0, r: Math.hypot(hl, PADDLE_HALF_W), phase: k / n * TAU };
+    b.parts = buildParts([unit]);
+    b.id = 1000 + k;
+    paddles.push(b);
+    posePaddle(b);
+  }
+  all = bodies.concat(paddles);
+}
+function posePaddle(b) {
+  const d = sim.radius - PADDLE_LEN / 2 + 6;
+  b.a = b.phase;
+  b.x = Math.cos(b.phase) * d; b.y = Math.sin(b.phase) * d;
+  b.w = sim.omega; b.vx = -sim.omega * b.y; b.vy = sim.omega * b.x;
+}
+
+function updateWorld(b) {
+  const c = Math.cos(b.a), s = Math.sin(b.a);
+  for (const p of b.parts) {
+    const lv = p.lv, ln = p.ln, wv = p.wv, wn = p.wn;
+    p.wx = b.x + p.lx * c - p.ly * s; p.wy = b.y + p.lx * s + p.ly * c;
+    for (let i = 0; i < lv.length; i++) {
+      wv[i].x = b.x + lv[i].x * c - lv[i].y * s;
+      wv[i].y = b.y + lv[i].x * s + lv[i].y * c;
+      wn[i].x = ln[i].x * c - ln[i].y * s;
+      wn[i].y = ln[i].x * s + ln[i].y * c;
+    }
+  }
+}
+
+// Impulses are remembered per contact (keyed by the touching features) and re-applied at the
+// start of the next step, so a resting pile starts each solve already in balance.
+let impulseCache = new Map(), impulseNext = new Map();
+function clearImpulses() { impulseCache.clear(); impulseNext.clear(); }
+function addContact(a, b, px, py, nx, ny, pen, mu, key) {
+  const old = impulseCache.get(key);
+  contacts.push({ a, b, px, py, nx, ny, pen, mu, key, rax: 0, ray: 0, rbx: 0, rby: 0, mn: 0, mt: 0, bias: 0,
+    jn: old ? old.jn : 0, jt: old ? old.jt : 0 });
+}
+
+// Largest separation of Q from any face of P (negative when overlapping); face index in lpIdx.
+let lpIdx = 0;
+function leastPenetration(P, Q) {
+  const pv = P.wv, pn = P.wn, qv = Q.wv;
+  let best = -Infinity;
+  for (let i = 0; i < pv.length; i++) {
+    const nx = pn[i].x, ny = pn[i].y, vx = pv[i].x, vy = pv[i].y;
+    let min = Infinity;
+    for (let j = 0; j < qv.length; j++) {
+      const d = nx * (qv[j].x - vx) + ny * (qv[j].y - vy);
+      if (d < min) min = d;
+    }
+    if (min > best) { best = min; lpIdx = i; if (best >= 0) return best; }
+  }
+  return best;
+}
+
+function collideParts(A, B, pa, pb) {
+  const sA = leastPenetration(pa, pb); if (sA >= 0) return;
+  const iA = lpIdx;
+  const sB = leastPenetration(pb, pa); if (sB >= 0) return;
+  const iB = lpIdx;
+  // The contact face must be an outer face: a hidden seam inside a compound shape would push
+  // pieces sideways. If neither candidate is an outer face, a neighbouring part handles it.
+  const okA = !pa.internal[iA], okB = !pb.internal[iB];
+  if (!okA && !okB) return;
+  let ref, inc, ri, flip;
+  if (okB && (!okA || sB > sA + 0.05)) { ref = pb; inc = pa; ri = iB; flip = true; }
+  else { ref = pa; inc = pb; ri = iA; flip = false; }
+  const n = ref.wn[ri], v1 = ref.wv[ri], v2 = ref.wv[(ri + 1) % ref.wv.length];
+  // incident face: the one most opposed to the reference normal
+  let ii = 0, minD = Infinity;
+  for (let j = 0; j < inc.wn.length; j++) {
+    const d = n.x * inc.wn[j].x + n.y * inc.wn[j].y;
+    if (d < minD) { minD = d; ii = j; }
+  }
+  const q1 = inc.wv[ii], q2 = inc.wv[(ii + 1) % inc.wv.length];
+  let p1x = q1.x, p1y = q1.y, p2x = q2.x, p2y = q2.y;
+  // clip the incident edge to the side planes of the reference face
+  const tx = -n.y, ty = n.x;
+  const lo = tx * v1.x + ty * v1.y, hi = tx * v2.x + ty * v2.y;
+  let d1 = tx * p1x + ty * p1y, d2 = tx * p2x + ty * p2y;
+  if (d1 < lo && d2 < lo) return;
+  if (d1 < lo) { const f = (lo - d1) / (d2 - d1); p1x += f * (p2x - p1x); p1y += f * (p2y - p1y); d1 = lo; }
+  else if (d2 < lo) { const f = (lo - d2) / (d1 - d2); p2x += f * (p1x - p2x); p2y += f * (p1y - p2y); d2 = lo; }
+  if (d1 > hi && d2 > hi) return;
+  if (d1 > hi) { const f = (d1 - hi) / (d1 - d2); p1x += f * (p2x - p1x); p1y += f * (p2y - p1y); }
+  else if (d2 > hi) { const f = (d2 - hi) / (d2 - d1); p2x += f * (p1x - p2x); p2y += f * (p1y - p2y); }
+  const nx = flip ? -n.x : n.x, ny = flip ? -n.y : n.y;
+  const s1 = n.x * (p1x - v1.x) + n.y * (p1y - v1.y);
+  const s2 = n.x * (p2x - v1.x) + n.y * (p2y - v1.y);
+  const key = (((((A.id * 1024 + B.id) * 16 + pa.idx) * 16 + pb.idx) * 2 + (flip ? 1 : 0)) * 16 + ri) * 2;
+  if (s1 < 0) addContact(A, B, p1x, p1y, nx, ny, -s1, 0.45, key);
+  if (s2 < 0) addContact(A, B, p2x, p2y, nx, ny, -s2, 0.45, key + 1);
+}
+
+function collideWall(b) {
+  const R = sim.radius;
+  if (Math.hypot(b.x, b.y) + b.r <= R) return;
+  let ax = 0, ay = 0, ad = 0, ak = 0, bx = 0, by = 0, bd = 0, bk = 0;      // two deepest vertices outside the wall
+  for (const p of b.parts) {
+    const wv = p.wv;
+    for (let i = 0; i < wv.length; i++) {
+      const v = wv[i], d = Math.hypot(v.x, v.y);
+      if (d <= R) continue;
+      if (ad > 0 && Math.abs(v.x - ax) + Math.abs(v.y - ay) < 1) continue;   // shared vertex of a compound shape
+      const k = p.idx * 16 + i;
+      if (d > ad) { bx = ax; by = ay; bd = ad; bk = ak; ax = v.x; ay = v.y; ad = d; ak = k; }
+      else if (d > bd && Math.abs(v.x - bx) + Math.abs(v.y - by) >= 1) { bx = v.x; by = v.y; bd = d; bk = k; }
+    }
+  }
+  if (ad > 0) addContact(b, wall, ax, ay, ax / ad, ay / ad, ad - R, 0.8, -(1 + b.id * 256 + ak));
+  if (bd > 0) addContact(b, wall, bx, by, bx / bd, by / bd, bd - R, 0.8, -(1 + b.id * 256 + bk));
+}
+
+const RESTITUTION = 0.25, SOLVER_ITERATIONS = 8, MAX_SPEED = 6000, MAX_SPIN = 40;
+
+function step(h) {
+  wall.w = sim.omega;
+  for (const p of paddles) { p.phase += sim.omega * h; posePaddle(p); }
+
+  // A piece that has been still for a while goes to sleep: it stops being simulated, and acts
+  // as a fixed obstacle, until something moving touches it or the tumbler turns.
+  const canSleep = sim.omega === 0 && sim.ax === 0 && sim.ay === 0;
+  const damp = Math.max(0, 1 - 0.3 * h);
+  for (const b of bodies) {
+    if (!canSleep) { b.asleep = false; b.still = 0; b.wake = false; }
+    else if (b.wake) {            // nudged awake: not counted as "moving" until it really shifts
+      b.asleep = false; b.wake = false; b.still = 0.1; b.ax = b.x; b.ay = b.y; b.aa = b.a;
+    }
+    if (b.asleep) { b.em = 0; b.ei = 0; b.vx = 0; b.vy = 0; b.w = 0; continue; }
+    b.em = b.im; b.ei = b.ii;
+    b.vx += sim.ax * h; b.vy += (sim.gravity + sim.ay) * h;
+    b.vx *= damp; b.vy *= damp; b.w *= damp;
+  }
+
+  for (const b of all) updateWorld(b);
+  contacts.length = 0;
+  for (let i = 0; i < all.length; i++) {
+    const A = all[i];
+    for (let j = i + 1; j < all.length; j++) {
+      const B = all[j];
+      if (A.em === 0 && B.em === 0) continue;
+      const dx = B.x - A.x, dy = B.y - A.y, rr = A.r + B.r;
+      if (dx * dx + dy * dy >= rr * rr) continue;
+      for (const pa of A.parts) for (const pb of B.parts) {
+        const px = pb.wx - pa.wx, py = pb.wy - pa.wy, pr = pa.rad + pb.rad;
+        if (px * px + py * py < pr * pr) collideParts(A, B, pa, pb);
+      }
+    }
+  }
+  for (const b of bodies) if (!b.asleep) collideWall(b);
+
+  for (const c of contacts) {
+    const a = c.a, b = c.b;
+    c.rax = c.px - a.x; c.ray = c.py - a.y; c.rbx = c.px - b.x; c.rby = c.py - b.y;
+    const tx = -c.ny, ty = c.nx;
+    const rna = c.rax * c.ny - c.ray * c.nx, rnb = c.rbx * c.ny - c.rby * c.nx;
+    const rta = c.rax * ty - c.ray * tx, rtb = c.rbx * ty - c.rby * tx;
+    c.mn = 1 / (a.em + b.em + a.ei * rna * rna + b.ei * rnb * rnb);
+    c.mt = 1 / (a.em + b.em + a.ei * rta * rta + b.ei * rtb * rtb);
+    const rvx = (b.vx - b.w * c.rby) - (a.vx - a.w * c.ray);
+    const rvy = (b.vy + b.w * c.rbx) - (a.vy + a.w * c.rax);
+    const vn = rvx * c.nx + rvy * c.ny;
+    c.bias = vn < -120 ? -RESTITUTION * vn : 0;
+    // a piece that is really travelling (not just trembling in place) wakes a sleeper it touches
+    if (a.asleep === true && b.em > 0 && b.still < 0.05) a.wake = true;
+    else if (b.asleep === true && a.em > 0 && a.still < 0.05) b.wake = true;
+    // warm start
+    const wx = c.nx * c.jn + tx * c.jt, wy = c.ny * c.jn + ty * c.jt;
+    a.vx -= wx * a.em; a.vy -= wy * a.em; a.w -= a.ei * (c.rax * wy - c.ray * wx);
+    b.vx += wx * b.em; b.vy += wy * b.em; b.w += b.ei * (c.rbx * wy - c.rby * wx);
+  }
+
+  for (let it = 0; it < SOLVER_ITERATIONS; it++) {
+    for (const c of contacts) {
+      const a = c.a, b = c.b, nx = c.nx, ny = c.ny, tx = -ny, ty = nx;
+      // friction
+      let rvx = (b.vx - b.w * c.rby) - (a.vx - a.w * c.ray);
+      let rvy = (b.vy + b.w * c.rbx) - (a.vy + a.w * c.rax);
+      let dj = -(rvx * tx + rvy * ty) * c.mt;
+      const maxF = c.mu * c.jn, oldT = c.jt;
+      c.jt = Math.max(-maxF, Math.min(maxF, oldT + dj));
+      dj = c.jt - oldT;
+      let ix = tx * dj, iy = ty * dj;
+      a.vx -= ix * a.em; a.vy -= iy * a.em; a.w -= a.ei * (c.rax * iy - c.ray * ix);
+      b.vx += ix * b.em; b.vy += iy * b.em; b.w += b.ei * (c.rbx * iy - c.rby * ix);
+      // non-penetration
+      rvx = (b.vx - b.w * c.rby) - (a.vx - a.w * c.ray);
+      rvy = (b.vy + b.w * c.rbx) - (a.vy + a.w * c.rax);
+      dj = (c.bias - (rvx * nx + rvy * ny)) * c.mn;
+      const oldN = c.jn;
+      c.jn = Math.max(0, oldN + dj);
+      dj = c.jn - oldN;
+      ix = nx * dj; iy = ny * dj;
+      a.vx -= ix * a.em; a.vy -= iy * a.em; a.w -= a.ei * (c.rax * iy - c.ray * ix);
+      b.vx += ix * b.em; b.vy += iy * b.em; b.w += b.ei * (c.rbx * iy - c.rby * ix);
+    }
+  }
+
+  impulseNext.clear();
+  for (const c of contacts) impulseNext.set(c.key, c);
+  { const t = impulseCache; impulseCache = impulseNext; impulseNext = t; }
+
+  const calm = Math.max(0, 1 - 6 * h);
+  for (const b of bodies) {
+    if (b.asleep) continue;
+    const sp = Math.hypot(b.vx, b.vy);
+    if (sp > MAX_SPEED) { b.vx *= MAX_SPEED / sp; b.vy *= MAX_SPEED / sp; }
+    b.w = Math.max(-MAX_SPIN, Math.min(MAX_SPIN, b.w));
+    // extra drag on slow motion soaks up the solver's residual jitter in a resting pile
+    if (sp < 50) { b.vx *= calm; b.vy *= calm; }
+    if (Math.abs(b.w) < 1) b.w *= calm;
+    b.x += b.vx * h; b.y += b.vy * h; b.a += b.w * h;
+    // Rest is judged by net displacement, not speed: a piece that has stayed within a small
+    // tolerance of one spot for 0.4 s is resting, however much the solver makes it tremble.
+    if (canSleep) {
+      if (Math.abs(b.x - b.ax) + Math.abs(b.y - b.ay) > 2 + 0.03 * b.r || Math.abs(b.a - b.aa) > 0.04) {
+        b.ax = b.x; b.ay = b.y; b.aa = b.a; b.still = 0;
+      } else {
+        b.still += h;
+        if (b.still > 0.4) { b.asleep = true; b.vx = 0; b.vy = 0; b.w = 0; }
+      }
+    }
+  }
+
+  // push overlapping bodies apart
+  for (const c of contacts) {
+    const a = c.a, b = c.b, sum = a.em + b.em;
+    if (sum === 0 || b === wall) continue;
+    const corr = Math.min(Math.max(c.pen - 1, 0), 25) * 0.3 / sum;
+    a.x -= c.nx * corr * a.em; a.y -= c.ny * corr * a.em;
+    b.x += c.nx * corr * b.em; b.y += c.ny * corr * b.em;
+  }
+  // the wall is rigid: move each body fully back inside, by its deepest vertex (listed first)
+  let prev = null;
+  for (const c of contacts) {
+    if (c.b !== wall || c.a === prev || c.a.asleep) continue;
+    prev = c.a;
+    // leave a hair of overlap so the contact persists; snapping exactly onto the wall would
+    // drop the contact, let the piece fall for a step, and make it chatter
+    const d = c.pen - 1;
+    if (d > 0) { c.a.x -= c.nx * d; c.a.y -= c.ny * d; }
+  }
+  // and never let a centre cross the wall, even when squeezed by a paddle or the pile. (The limit
+  // must stay at the wall itself: a thin piece lying flat against it has its centre very close.)
+  for (const b of bodies) {
+    const d = Math.hypot(b.x, b.y), lim = sim.radius - 1;
+    if (d > lim) {
+      const nx = b.x / d, ny = b.y / d, vn = b.vx * nx + b.vy * ny;
+      b.x = nx * lim; b.y = ny * lim;
+      if (vn > 0) { b.vx -= vn * nx; b.vy -= vn * ny; }
+    }
+  }
+
+  for (const b of bodies) {
+    if (!(Number.isFinite(b.x + b.y + b.a + b.vx + b.vy + b.w)) || Math.hypot(b.x, b.y) > sim.radius * 1.2) placeRandomly(b);
+  }
+}
+// ==PHYSICS-END==
+
+// ---------------------------------------------------------------- UI + rendering
+const $ = id => document.getElementById(id);
+const el = {
+  mirrors: $("mirrors"), colors: $("colors"), count: $("count"),
+  sizeLo: $("sizeLo"), sizeHi: $("sizeHi"), grav: $("grav"), drum: $("drum"), light: $("light"),
+  scrub: $("scrub"), lang: $("lang"),
+};
+const view = $("view"), ctx = view.getContext("2d");
+const inset = $("inset"), ictx = inset.getContext("2d");
+const stage = $("stage");
+
+const state = { mirrors: 3, colors: 5, lo: 65, hi: 100, paused: false, angle: 0, light: 1 };
+let palette = [];
+
+// ---- languages
+const I18N = {
+  en: {
+    title: "Kaleidoscope",
+    sub: "Loose pieces tumble in a drum under rigid-body physics; a wedge of the drum is reflected between the mirrors. Pull the lever on the right to turn it.",
+    mirrors: "Mirrors", colors: "Colors", particles: "Particles",
+    size: "Particle size", sizeLo: "Smallest particle size", sizeHi: "Largest particle size",
+    sizeHint: "100 = 10% of the kaleidoscope radius",
+    drum: "Tumbler radius", drumHint: "relative to the kaleidoscope radius",
+    gravity: "Gravity", light: "Backlight",
+    shake: "Shake", pause: "Pause", resume: "Resume", recolor: "New colors", reshape: "New shapes",
+    showDrum: "Show the drum", language: "Language",
+    more: "More settings", less: "Fewer settings",
+    time: "Rewind / advance", save: "Save image", seconds: "s",
+    lever: "Rotate the kaleidoscope",
+    enableMotion: "Tap to enable tilt and shake",
+    motionBlockedFile: "Tilt and shake are off: browsers do not give motion sensors to a page opened as a file. Open it from an https web address instead.",
+    motionBlocked: "Motion sensors are blocked for this page, so tilt and shake are off. Allow \"Motion sensors\" in the browser's site settings and reload.",
+    tiltHint: "Tilt the device more than 10° to either side to turn the tumbler; it turns faster up to 45°. Shake the device to shake the pieces.",
+    fileName: "kaleidoscope",
+  },
+  es: {
+    title: "Caleidoscopio",
+    sub: "Las piezas sueltas ruedan en un tambor con física de cuerpos rígidos; una cuña del tambor se refleja entre los espejos. Tira de la palanca de la derecha para girarlo.",
+    mirrors: "Espejos", colors: "Colores", particles: "Partículas",
+    size: "Tamaño de las partículas", sizeLo: "Tamaño mínimo de partícula", sizeHi: "Tamaño máximo de partícula",
+    sizeHint: "100 = 10 % del radio del caleidoscopio",
+    drum: "Radio del tambor", drumHint: "relativo al radio del caleidoscopio",
+    gravity: "Gravedad", light: "Luz de fondo",
+    shake: "Agitar", pause: "Pausa", resume: "Reanudar", recolor: "Nuevos colores", reshape: "Nuevas formas",
+    showDrum: "Mostrar el tambor", language: "Idioma",
+    more: "Más ajustes", less: "Menos ajustes",
+    time: "Retroceder / avanzar", save: "Guardar imagen", seconds: "s",
+    lever: "Girar el caleidoscopio",
+    enableMotion: "Toca para activar la inclinación y el agitado",
+    motionBlockedFile: "La inclinación y el agitado no funcionan: los navegadores no dan acceso a los sensores de movimiento a una página abierta como archivo. Ábrela desde una dirección web https.",
+    motionBlocked: "Los sensores de movimiento están bloqueados para esta página, así que la inclinación y el agitado no funcionan. Permite «Sensores de movimiento» en los ajustes del sitio del navegador y recarga.",
+    tiltHint: "Inclina el dispositivo más de 10° hacia cualquier lado para girar el tambor; gira más rápido hasta los 45°. Agita el dispositivo para sacudir las piezas.",
+    fileName: "caleidoscopio",
+  },
+};
+let lang = "es";                            // Spanish unless another language was chosen before
+try { lang = localStorage.getItem("kaleidoscope.lang") || "es"; } catch (e) { lang = "es"; }
+if (!I18N[lang]) lang = "es";
+const t = key => I18N[lang][key];
+function labelButton(id, label, icon) {
+  const b = $(id);
+  b.querySelector(".txt").textContent = label;
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  if (icon) b.querySelector("use").setAttribute("href", icon);
+}
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = t("title");
+  for (const e of document.querySelectorAll("[data-i18n]")) e.textContent = t(e.dataset.i18n);
+  for (const e of document.querySelectorAll("[data-i18n-aria]")) {
+    e.setAttribute("aria-label", t(e.dataset.i18nAria));
+    if (e.tagName === "BUTTON") e.title = t(e.dataset.i18nAria);      // tooltip for the icon-only form
+  }
+  labelButton("pause", t(state.paused ? "resume" : "pause"), state.paused ? "#i-play" : "#i-pause");
+  labelButton("moreBtn", t(document.body.classList.contains("expanded") ? "less" : "more"));
+  el.lang.value = lang;
+  showScrub();
+}
+el.lang.addEventListener("change", () => {
+  lang = el.lang.value;
+  try { localStorage.setItem("kaleidoscope.lang", lang); } catch (e) { /* private mode */ }
+  applyLang();
+});
+$("moreBtn").addEventListener("click", e => {
+  const open = document.body.classList.toggle("expanded");
+  e.currentTarget.setAttribute("aria-expanded", open);
+  applyLang();
+});
+
+// Hues of real stained glass: ruby, cobalt, emerald, amber, amethyst, teal, magenta, orange, yellow, lime,
+// then green, sky, indigo, orchid, rose and seafoam.
+const JEWELS = [
+  { h: 350, l: 47 }, { h: 226, l: 52 }, { h: 150, l: 40 }, { h: 38, l: 52 }, { h: 282, l: 52 },
+  { h: 186, l: 42 }, { h: 324, l: 50 }, { h: 16, l: 53 }, { h: 54, l: 50 }, { h: 88, l: 44 },
+  { h: 120, l: 36 }, { h: 204, l: 56 }, { h: 252, l: 46 }, { h: 302, l: 48 }, { h: 338, l: 70 }, { h: 168, l: 56 },
+];
+let jewelOrder = JEWELS.map((_, i) => i);
+function buildPalette() {
+  palette = [];
+  for (let i = 0; i < state.colors; i++) {
+    const { h, l } = JEWELS[jewelOrder[i]];
+    palette.push({
+      flat: `hsl(${h},100%,${l}%)`,
+      // colour filters, multiplied onto the light behind them
+      g0: `hsla(${h},100%,${l + 12}%,0.70)`,     // thin, lit side
+      g1: `hsla(${h},100%,${l + 4}%,0.84)`,      // body
+      g2: `hsla(${h},100%,${l}%,0.94)`,          // thick far side
+      side: `hsla(${h},100%,${l}%,0.85)`,
+      deep: `hsl(${h},100%,${l - 4}%)`,
+      rim: `hsla(${h},100%,${Math.round(l * 0.6)}%,0.8)`,
+    });
+  }
+  bodies.forEach((b, i) => { b.ci = i % state.colors; });
+}
+function shuffleJewels() {
+  for (let i = jewelOrder.length - 1; i > 0; i--) {
+    const j = randInt(0, i);
+    [jewelOrder[i], jewelOrder[j]] = [jewelOrder[j], jewelOrder[i]];
+  }
+}
+
+function syncSizeUI() {
+  const lo = +el.sizeLo.value, hi = +el.sizeHi.value;
+  $("sizeOut").textContent = `${lo} – ${hi}`;
+  const f = v => (v - 10) / 90 * 100;
+  const fill = $("sizeFill");
+  fill.style.left = f(lo) + "%";
+  fill.style.width = (f(hi) - f(lo)) + "%";
+}
+
+function readControls() {
+  state.mirrors = +el.mirrors.value;
+  state.colors = +el.colors.value;
+  state.lo = +el.sizeLo.value;
+  state.hi = +el.sizeHi.value;
+  state.light = +el.light.value / 100;
+  sim.gravity = +el.grav.value / 100 * 3000;
+  sim.radius = +el.drum.value / 100 * R;
+  $("mirrorsOut").textContent = state.mirrors;
+  $("colorsOut").textContent = state.colors;
+  $("countOut").textContent = el.count.value;
+  $("drumOut").textContent = el.drum.value + "%";
+  $("gravOut").textContent = el.grav.value + "%";
+  $("lightOut").textContent = el.light.value + "%";
+  syncSizeUI();
+}
+
+// ---- timeline: the last 30 s of motion are recorded so a paused view can be rewound, and up to
+// 30 s of what happens next is simulated ahead while paused. One frame per two physics steps
+// (1/120 s, twice as fine as a 60 Hz screen can show); finer would double the memory, which at
+// this rate is already about 40 MB with every slot full and 240 pieces.
+const STEP = 1 / 240, TL_EVERY = 2, TL_RATE = 240 / TL_EVERY, TL_SPAN = 30 * TL_RATE;
+const IDLE_FUTURE_OMEGA = 0.9;              // look-ahead turning speed when nothing was turning before the pause
+const TL = { frames: [], pauseIdx: 0, view: 0, futureOmega: 0, tick: 0 };
+
+function snapshot() {
+  const n = bodies.length, data = new Float32Array(n * 6), asleep = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const b = bodies[i], k = i * 6;
+    data[k] = b.x; data[k + 1] = b.y; data[k + 2] = b.a; data[k + 3] = b.vx; data[k + 4] = b.vy; data[k + 5] = b.w;
+    asleep[i] = b.asleep ? 1 : 0;
+  }
+  return { n, data, asleep, angle: state.angle, omega: sim.omega, phases: paddles.map(p => p.phase) };
+}
+function record() {
+  TL.frames.push(snapshot());
+  if (!state.paused) while (TL.frames.length > TL_SPAN + 1) TL.frames.shift();
+}
+// Put positions (and optionally the full dynamic state) of a recorded frame into the live bodies.
+function applyFrame(f, full) {
+  for (let i = 0; i < f.n; i++) {
+    const b = bodies[i], k = i * 6;
+    b.x = f.data[k]; b.y = f.data[k + 1]; b.a = f.data[k + 2];
+    if (full) {
+      b.vx = f.data[k + 3]; b.vy = f.data[k + 4]; b.w = f.data[k + 5];
+      b.asleep = f.asleep[i] === 1; b.still = 0; b.wake = false; b.ax = b.x; b.ay = b.y; b.aa = b.a;
+    }
+  }
+  state.angle = f.angle;
+  paddles.forEach((p, i) => { p.phase = f.phases[i]; posePaddle(p); });
+}
+function resetTimeline() {
+  TL.frames.length = 0;
+  TL.frames.push(snapshot());
+  TL.pauseIdx = 0; TL.view = 0;
+  clearImpulses();
+  el.scrub.value = 0;
+  showScrub();
+}
+// Any change to the pieces themselves invalidates the recording. While paused, the change is
+// applied to the moment being looked at, which becomes the new "now".
+function structural(change) {
+  const f = TL.frames[TL.view];
+  if (state.paused && f && f.n === bodies.length) applyFrame(f, true);
+  change();
+  wakeAll();
+  resetTimeline();
+}
+function showScrub() {
+  const s = (TL.view - TL.pauseIdx) / TL_RATE;
+  $("scrubOut").textContent = s.toLocaleString(lang, { minimumFractionDigits: 3, maximumFractionDigits: 3, signDisplay: "exceptZero" }) + " " + t("seconds");
+}
+function setPaused(p) {
+  if (p === state.paused) return;
+  if (p) {
+    record();
+    TL.pauseIdx = TL.view = TL.frames.length - 1;
+    el.scrub.value = 0;
+    // The look-ahead plays the current setup forward with the tumbler turning: at the strongest
+    // speed it had in the recorded 30 s (the lever is usually already released by the time Pause
+    // is pressed), or at a steady default if it had not been turning at all.
+    let peak = 0;
+    for (const fr of TL.frames) if (Math.abs(fr.omega) > Math.abs(peak)) peak = fr.omega;
+    TL.futureOmega = Math.abs(peak) > 0.15 ? peak : IDLE_FUTURE_OMEGA;
+    sim.ax = 0; sim.ay = 0;
+  } else {
+    const f = TL.frames[TL.view];
+    if (f && f.n === bodies.length) applyFrame(f, true);        // carry on from the moment being looked at
+    TL.frames.length = TL.view + 1;
+    while (TL.frames.length > TL_SPAN + 1) TL.frames.shift();
+    clearImpulses();
+    acc = 0;
+  }
+  state.paused = p;
+  $("pausedTools").hidden = !p;
+  applyLang();
+}
+// Has any piece visibly moved since the last recorded frame? (A piece trembling in place has not.)
+function movedSinceLastFrame() {
+  const f = TL.frames[TL.frames.length - 1];
+  if (!f || f.n !== bodies.length) return true;
+  const d = f.data;
+  for (let i = 0, k = 0; i < f.n; i++, k += 6) {
+    const b = bodies[i];
+    if (Math.abs(b.x - d[k]) + Math.abs(b.y - d[k + 1]) > 0.75 || Math.abs(b.a - d[k + 2]) > 0.006) return true;
+  }
+  return false;
+}
+function advance() {
+  step(STEP);
+  state.angle = (state.angle + sim.omega * STEP) % TAU;
+  // Only moments in which something moved are recorded, so rewinding always goes back through
+  // the last 5 s of actual motion instead of through however long the scene has been sitting still.
+  if (++TL.tick % TL_EVERY === 0 && (sim.omega !== 0 || movedSinceLastFrame())) record();
+}
+
+function saveImage() {
+  // only the kaleidoscope disc: a square crop around it, transparent outside the circle
+  const side = Math.min(view.width, view.height, Math.ceil((lastRp + 3) * 2 * dpr));
+  const c = document.createElement("canvas");
+  c.width = c.height = side;
+  c.getContext("2d").drawImage(view, Math.round(view.width / 2 - side / 2), Math.round(view.height / 2 - side / 2), side, side, 0, 0, side, side);
+  const d = new Date(), p2 = v => String(v).padStart(2, "0");
+  const name = `${t("fileName")}-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.png`;
+  c.toBlob(async blob => {
+    if (!blob) return;
+    // on phones, the share sheet is the way into the photo library
+    if (matchMedia("(pointer: coarse)").matches && navigator.canShare) {
+      try {
+        const file = new File([blob], name, { type: "image/png" });
+        if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+      } catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }, "image/png");
+}
+
+// ---- controls
+el.mirrors.addEventListener("input", readControls);
+el.light.addEventListener("input", readControls);
+el.colors.addEventListener("input", () => { readControls(); buildPalette(); });
+el.grav.addEventListener("input", () => structural(readControls));
+el.drum.addEventListener("input", () => structural(readControls));
+el.count.addEventListener("input", () => structural(() => {
+  setQuality(perf.base);
+  readControls();
+  setCount(+el.count.value, state.lo, state.hi);
+  buildPalette();
+}));
+el.sizeLo.addEventListener("input", () => {
+  if (+el.sizeLo.value > +el.sizeHi.value) el.sizeLo.value = el.sizeHi.value;
+  structural(() => { readControls(); setSizeRange(state.lo, state.hi); });
+});
+el.sizeHi.addEventListener("input", () => {
+  if (+el.sizeHi.value < +el.sizeLo.value) el.sizeHi.value = el.sizeLo.value;
+  structural(() => { readControls(); setSizeRange(state.lo, state.hi); });
+});
+// When the two thumbs overlap, put the one the pointer is heading for on top.
+function pickThumb(e) {
+  const rect = $("sizeDual").getBoundingClientRect();
+  const pos = v => rect.left + 8 + (v - 10) / 90 * (rect.width - 16);
+  const xl = pos(+el.sizeLo.value), xh = pos(+el.sizeHi.value);
+  const dl = Math.abs(e.clientX - xl), dh = Math.abs(e.clientX - xh);
+  const loOnTop = dl < dh || (dl === dh && e.clientX < xl);
+  el.sizeLo.style.zIndex = loOnTop ? 3 : 2;
+  el.sizeHi.style.zIndex = loOnTop ? 2 : 3;
+}
+$("sizeDual").addEventListener("pointermove", pickThumb);
+$("sizeDual").addEventListener("pointerdown", pickThumb, true);
+
+$("shake").addEventListener("click", () => structural(shake));
+$("pause").addEventListener("click", () => setPaused(!state.paused));
+$("recolor").addEventListener("click", () => { shuffleJewels(); buildPalette(); });
+$("reshape").addEventListener("click", () => structural(() => reshapeAll(state.lo, state.hi)));
+$("showInset").addEventListener("click", e => {
+  const on = inset.hidden;                   // pressed = the drum inset is showing
+  inset.hidden = !on;
+  e.currentTarget.setAttribute("aria-pressed", on);
+  resize();
+});
+$("save").addEventListener("click", saveImage);
+
+// Spring-loaded rotation lever: value in [-1, 1], up = clockwise (right), down = counter-clockwise (left).
+// Speed grows with the distance from the midpoint; on release it returns to the middle and rotation stops.
+const MAX_OMEGA = 1.8;
+const lever = { el: $("lever"), track: $("leverTrack"), value: 0, held: false, key: 0 };
+function showLever() {
+  const v = lever.value;
+  $("leverThumb").style.top = (50 - v * 50) + "%";
+  const fill = $("leverFill");
+  fill.style.top = (v > 0 ? 50 - v * 50 : 50) + "%";
+  fill.style.height = Math.abs(v) * 50 + "%";
+  lever.el.setAttribute("aria-valuenow", Math.round(v * 100));
+}
+function leverFromPointer(e) {
+  const r = lever.track.getBoundingClientRect();
+  lever.value = Math.max(-1, Math.min(1, 1 - 2 * (e.clientY - r.top) / r.height));
+}
+lever.el.addEventListener("pointerdown", e => {
+  lever.el.setPointerCapture(e.pointerId);
+  lever.held = true; lever.el.classList.add("dragging");
+  leverFromPointer(e);
+});
+lever.el.addEventListener("pointermove", e => { if (lever.held) leverFromPointer(e); });
+function releaseLever() { lever.held = false; lever.el.classList.remove("dragging"); }
+lever.el.addEventListener("pointerup", releaseLever);
+lever.el.addEventListener("pointercancel", releaseLever);
+lever.el.addEventListener("lostpointercapture", releaseLever);
+lever.el.addEventListener("keydown", e => {
+  if (e.key === "ArrowUp" || e.key === "ArrowRight") { lever.key = 1; e.preventDefault(); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowLeft") { lever.key = -1; e.preventDefault(); }
+});
+lever.el.addEventListener("keyup", () => { lever.key = 0; });
+lever.el.addEventListener("blur", () => { lever.key = 0; });
+
+// ---- device motion: on a phone the device is the control.
+// Tilting it sideways past 10 degrees turns the tumbler, faster up to 45 degrees; shaking it shakes the pieces.
+const TILT_DEAD = 10, TILT_FULL = 45;
+// A shake reverses direction several times a second, so pushing the pieces with the device's
+// acceleration only wobbles them by a hair. Instead every jolt above SHAKE_MIN (m/s^2) kicks the
+// pieces: partly opposite to the jolt, partly at random, the way loose glass rattles in a tube.
+const SHAKE_MIN = 3, SHAKE_MAX = 30, SHAKE_PUSH = 11, SHAKE_SCATTER = 9, SHAKE_SPIN = 0.06;
+const DEG = Math.PI / 180;
+const motion = {
+  active: false, tilt: 0, source: "", kx: 0, ky: 0, kick: 0, gx: 0, gy: 0, gz: 0, primed: false,
+  events: 0, peak: 0, orientEvents: 0, orientEmpty: 0,
+};
+// iOS reports acceleration-including-gravity with the opposite sign to Android.
+const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function screenAngle() {
+  const a = screen.orientation && typeof screen.orientation.angle === "number" ? screen.orientation.angle : (window.orientation || 0);
+  return a * DEG;
+}
+// dx, dy: direction of gravity in the plane of the device (x to its right, y to its top), unit length when upright.
+function setTilt(dx, dy, source) {
+  const a = screenAngle();                   // correct for a rotated screen
+  const sx = dx * Math.cos(a) - dy * Math.sin(a), sy = dx * Math.sin(a) + dy * Math.cos(a);
+  // Held upright, the tilt is the roll of the screen about its normal; lying flat, it is the
+  // sideways lean. Blend between the two so there is no jump in between.
+  const roll = Math.atan2(sx, -sy) / DEG, lean = Math.asin(Math.max(-1, Math.min(1, sx))) / DEG;
+  const w = Math.max(0, Math.min(1, (Math.abs(sy) - 0.2) / 0.3));       // 0 lying flat, 1 held up
+  const tilt = Math.max(-90, Math.min(90, lean + (roll - lean) * w));
+  motion.tilt += (tilt - motion.tilt) * 0.3;
+  motion.source = source;
+  if (!motion.active) {
+    motion.active = true;
+    document.body.classList.add("has-motion");
+    $("motionAsk").hidden = true;
+    $("motionNote").hidden = true;
+  }
+}
+function onOrientation(e) {
+  if (e.beta == null || e.gamma == null) { motion.orientEmpty++; return; }   // no fused orientation sensor
+  motion.orientEvents++;
+  const b = e.beta * DEG, g = e.gamma * DEG;
+  setTilt(Math.cos(b) * Math.sin(g), -Math.sin(b), "orientation");
+}
+function onMotion(e) {
+  let x, y, z;
+  const lin = e.acceleration, ag = e.accelerationIncludingGravity, hasAg = ag && ag.x != null;
+  if (hasAg) {
+    // a slow average of the raw accelerometer is the direction of gravity
+    if (!motion.primed) { motion.gx = ag.x; motion.gy = ag.y; motion.gz = ag.z || 0; motion.primed = true; }
+    motion.gx += (ag.x - motion.gx) * 0.12; motion.gy += (ag.y - motion.gy) * 0.12; motion.gz += ((ag.z || 0) - motion.gz) * 0.12;
+    // Phones without a gyroscope or compass send no orientation data; the accelerometer alone
+    // is enough to tell which way is down.
+    if (motion.orientEvents === 0) {
+      const norm = Math.hypot(motion.gx, motion.gy, motion.gz) || 9.81, sign = IS_IOS ? 1 : -1;
+      setTilt(sign * motion.gx / norm, sign * motion.gy / norm, "accelerometer");
+    }
+  }
+  if (lin && lin.x != null) { x = lin.x; y = lin.y; z = lin.z || 0; }
+  else if (hasAg) { x = ag.x - motion.gx; y = ag.y - motion.gy; z = (ag.z || 0) - motion.gz; }   // no gravity-free reading
+  else return;
+  motion.events++;
+  const mag = Math.hypot(x, y, z);
+  if (mag > motion.peak) motion.peak = mag;
+  if (mag < SHAKE_MIN) return;
+  const k = Math.min(mag, SHAKE_MAX) / mag, a = screenAngle();
+  const sx = (x * Math.cos(a) - y * Math.sin(a)) * k, sy = (x * Math.sin(a) + y * Math.cos(a)) * k;
+  // inside the tumbler the pieces are thrown the opposite way (screen y is up, simulation y is down)
+  motion.kx -= sx * SHAKE_PUSH; motion.ky += sy * SHAKE_PUSH;
+  motion.kick += Math.min(mag, SHAKE_MAX);
+}
+function applyShake() {
+  if (motion.kick === 0) return;
+  const j = motion.kick * SHAKE_SCATTER, sp = motion.kick * SHAKE_SPIN;
+  wakeAll();
+  for (const b of bodies) {
+    b.vx += motion.kx + rand(-j, j); b.vy += motion.ky + rand(-j, j); b.w += rand(-sp, sp);
+  }
+  motion.kx = 0; motion.ky = 0; motion.kick = 0;
+}
+// TEMPORARY diagnostics for the stats readout: why sensor data is or is not arriving.
+const diag = {
+  framed: (() => { try { return window.top !== window.self; } catch (e) { return true; } })(),
+  permission: "?", generic: "not tried", rawMotion: 0, anyMotion: false, listening: false,
+};
+// Does the page's own policy (set by whatever serves or frames it) allow the accelerometer?
+function pagePolicy() {
+  const p = document.permissionsPolicy || document.featurePolicy;
+  if (!p || !p.allowsFeature) return "unknown";
+  try { return p.allowsFeature("accelerometer") ? "allows sensors" : "BLOCKS sensors"; } catch (e) { return "unknown"; }
+}
+// A page opened straight from a file (file: or content:) is refused sensors whatever the settings say.
+if (!/^https?:$/.test(location.protocol)) $("motionNote").dataset.i18n = "motionBlockedFile";
+// Tell the person when the browser itself is refusing sensor access: the page cannot ask for it.
+function showMotionNote() {
+  $("motionNote").hidden = !(diag.permission === "denied" && !motion.active && matchMedia("(pointer: coarse)").matches);
+}
+if (navigator.permissions && navigator.permissions.query) {
+  navigator.permissions.query({ name: "accelerometer" })
+    .then(r => {
+      diag.permission = r.state; showMotionNote();
+      r.onchange = () => { diag.permission = r.state; showMotionNote(); if (r.state === "granted") startGenericSensor(); };
+    })
+    .catch(() => { diag.permission = "n/a"; });
+}
+// Second route to the accelerometer (Chrome's Generic Sensor API), tried when the classic
+// events stay silent. It also reports *why* it fails, which the classic events never do.
+function startGenericSensor() {
+  if (typeof Accelerometer !== "function") { diag.generic = "unsupported"; return; }
+  try {
+    const acc = new Accelerometer({ frequency: 60 });
+    acc.addEventListener("reading", () => {
+      diag.generic = "reading";
+      onMotion({ acceleration: null, accelerationIncludingGravity: { x: acc.x, y: acc.y, z: acc.z } });
+    });
+    acc.addEventListener("error", e => { diag.generic = e.error ? e.error.name : "error"; });
+    acc.start();
+    diag.generic = "started";
+  } catch (e) { diag.generic = e.name || "failed"; }
+}
+function startMotion() {
+  diag.listening = true;
+  window.addEventListener("deviceorientation", onOrientation);
+  window.addEventListener("devicemotion", e => { diag.rawMotion++; diag.anyMotion = true; onMotion(e); });
+  setTimeout(() => { if (!diag.anyMotion && motion.orientEvents === 0) startGenericSensor(); }, 2000);
+}
+if (window.DeviceOrientationEvent) {
+  const DO = window.DeviceOrientationEvent, DM = window.DeviceMotionEvent;
+  const mustAsk = typeof DO.requestPermission === "function" || (DM && typeof DM.requestPermission === "function");
+  if (!mustAsk) startMotion();
+  else {                                     // iOS only hands out sensor data after a tap
+    $("motionAsk").hidden = false;
+    $("motionAsk").addEventListener("click", async () => {
+      try {
+        const r1 = typeof DO.requestPermission === "function" ? await DO.requestPermission() : "granted";
+        if (DM && typeof DM.requestPermission === "function") await DM.requestPermission();
+        if (r1 === "granted") startMotion();
+      } catch (e) { /* denied: the lever stays available */ }
+      $("motionAsk").hidden = true;
+    });
+  }
+} else setTimeout(startGenericSensor, 0);     // no classic sensor events in this browser at all
+
+function updateInput(dt, now) {
+  if (motion.active) {
+    const mag = Math.abs(motion.tilt);
+    const target = mag <= TILT_DEAD ? 0 : Math.sign(motion.tilt) * Math.min(1, (mag - TILT_DEAD) / (TILT_FULL - TILT_DEAD));
+    lever.value += (target - lever.value) * Math.min(1, dt * 10);
+    if (target === 0 && Math.abs(lever.value) < 0.01) lever.value = 0;
+    applyShake();
+  } else if (!lever.held) {
+    if (lever.key) lever.value = Math.max(-1, Math.min(1, lever.value + lever.key * dt * 1.5));
+    else {
+      lever.value *= Math.exp(-dt * 14);                 // spring back to the midpoint
+      if (Math.abs(lever.value) < 0.004) lever.value = 0;
+    }
+  }
+  sim.omega = lever.value * MAX_OMEGA;
+  showLever();
+}
+
+// Rendering quality. Phones start one level down; if frames keep arriving late the level drops
+// further by itself (lower resolution first, then simpler glass shading). It never climbs back
+// on its own, so it cannot flip-flop; changing the particle count gives it a fresh start.
+const QUALITY = [
+  { dpr: 2, lite: false }, { dpr: 1.5, lite: false }, { dpr: 1.5, lite: true }, { dpr: 1, lite: true },
+];
+const perf = {
+  base: matchMedia("(pointer: coarse)").matches ? 1 : 0, level: 0,
+  frames: 0, drawn: 0, span: 0, physMs: 0, drawMs: 0, fps: 0,
+  show: true,                               // TEMPORARY: stats readout on for everyone while tuning on a phone
+};
+perf.level = perf.base;
+let dirty = true;                           // something other than the simulation changed the picture
+function setQuality(level) {
+  level = Math.max(perf.base, Math.min(QUALITY.length - 1, level));
+  if (level === perf.level) return;
+  perf.level = level;
+  resize();
+}
+$("panel").addEventListener("input", () => { dirty = true; }, true);
+$("panel").addEventListener("click", () => { dirty = true; }, true);
+
+let W = 0, H = 0, dpr = 1, lastRp = 10;
+function resize() {
+  dirty = true;
+  dpr = Math.min(window.devicePixelRatio || 1, QUALITY[perf.level].dpr);
+  W = stage.clientWidth; H = stage.clientHeight;
+  view.width = Math.max(1, Math.round(W * dpr));
+  view.height = Math.max(1, Math.round(H * dpr));
+  if (!inset.hidden && inset.clientWidth > 0) {          // a hidden canvas measures 0 and would be left 1 px wide
+    inset.width = Math.round(inset.clientWidth * dpr);
+    inset.height = Math.round(inset.clientHeight * dpr);
+  }
+}
+new ResizeObserver(resize).observe(stage);
+
+function computeOutline(b) {
+  const c = Math.cos(b.a), s = Math.sin(b.a), r = b.r;
+  const u = b.shape.outline, o = b.outline, ui = b.shape.inset, oi = b.inset;
+  for (let i = 0; i < u.length; i++) {
+    o[i].x = b.x + (u[i].x * c - u[i].y * s) * r;
+    o[i].y = b.y + (u[i].x * s + u[i].y * c) * r;
+    oi[i].x = b.x + (ui[i].x * c - ui[i].y * s) * r;
+    oi[i].y = b.y + (ui[i].x * s + ui[i].y * c) * r;
+  }
+}
+function tracePath(c, pts) {
+  c.beginPath();
+  c.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
+  c.closePath();
+}
+
+// ---- glass pieces
+// Each piece is drawn as a slab of cut glass: an extruded side for thickness, a translucent
+// body, bevelled facets shaded by a fixed light, and a glint that flares as the piece turns.
+const LX = -0.6, LY = -0.8;                 // unit vector toward the light, in drum space
+
+function drawDepth(c, b, col) {
+  const o = b.outline, n = o.length, t = b.r * 0.16 + 1;
+  const dx = -LX * t, dy = -LY * t;
+  c.beginPath();
+  for (let i = 0; i < n; i++) {
+    const a = o[i], q = o[(i + 1) % n];
+    if ((q.y - a.y) * dx - (q.x - a.x) * dy <= 0) continue;     // side faces turned away from view
+    c.moveTo(a.x, a.y); c.lineTo(q.x, q.y); c.lineTo(q.x + dx, q.y + dy); c.lineTo(a.x + dx, a.y + dy);
+    c.closePath();
+  }
+  c.fillStyle = col.side; c.fill();
+}
+
+function drawGlass(c, b, col, lite) {
+  const o = b.outline, ins = b.inset, n = o.length, r = b.r, x = b.x, y = b.y;
+  // The body filters the light behind it, so stacked pieces mix like real coloured glass.
+  c.globalCompositeOperation = "multiply";
+  tracePath(c, o);
+  if (lite) c.fillStyle = col.g1;            // gradients are costly on phone GPUs
+  else {
+    const g = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
+    g.addColorStop(0, col.g0); g.addColorStop(0.5, col.g1); g.addColorStop(1, col.g2);
+    c.fillStyle = g;
+  }
+  c.fill();
+  // bevel facets: a white sheen where they face the light, deeper colour where they face away
+  for (let i = 0; i < n; i++) {
+    const a = o[i], q = o[(i + 1) % n];
+    const ex = q.x - a.x, ey = q.y - a.y, len = Math.hypot(ex, ey) || 1;
+    const lit = (ey * LX - ex * LY) / len;
+    const alpha = lit > 0 ? 0.3 * lit + 0.6 * Math.pow(lit, 10) : -0.75 * lit;
+    if (alpha < 0.03) continue;
+    const ia = ins[i], iq = ins[(i + 1) % n];
+    c.beginPath();
+    c.moveTo(a.x, a.y); c.lineTo(q.x, q.y); c.lineTo(iq.x, iq.y); c.lineTo(ia.x, ia.y);
+    c.closePath();
+    if (lit > 0) { c.globalCompositeOperation = "source-over"; c.fillStyle = "#fff"; }
+    else { c.globalCompositeOperation = "multiply"; c.fillStyle = col.deep; }
+    c.globalAlpha = Math.min(1, alpha);
+    c.fill();
+  }
+  c.globalAlpha = 1;
+  // polished edge
+  c.globalCompositeOperation = "multiply";
+  tracePath(c, o);
+  c.strokeStyle = col.rim; c.stroke();
+  // glint on the top face, flaring as the piece turns
+  c.globalCompositeOperation = "source-over";
+  tracePath(c, ins);
+  const flare = Math.pow(Math.max(0, Math.cos(b.a * 2 + b.u * 6)), 8);
+  if (lite) {
+    c.globalAlpha = 0.1 + 0.45 * flare; c.fillStyle = "#fff"; c.fill(); c.globalAlpha = 1;
+    return;
+  }
+  const gx = x + LX * r * 0.25, gy = y + LY * r * 0.25;
+  const rg = c.createRadialGradient(gx, gy, 0, gx, gy, r * 0.62);
+  rg.addColorStop(0, `rgba(255,255,255,${(0.3 + 0.7 * flare).toFixed(2)})`);
+  rg.addColorStop(1, "rgba(255,255,255,0)");
+  c.fillStyle = rg; c.fill();
+}
+
+const wedge = document.createElement("canvas"), wctx = wedge.getContext("2d");
+const PAD = 3;                              // device pixels of margin around the wedge image
+const visible = [];
+let insetTick = 0;
+function draw() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const Rp = Math.max(10, Math.min(W, H) / 2 - 14), s = Rp / R;
+  lastRp = Rp;
+  const N = state.mirrors, th = Math.PI / N;            // N mirrors -> 2N reflected sectors
+  // The viewed wedge has its apex at the bottom of the tumbler and opens upward; its length is R.
+  const beta = Math.PI / 2 + th / 2, cb = Math.cos(beta), sb = Math.sin(beta);
+  const ct = Math.cos(th), st = Math.sin(th);
+
+  visible.length = 0;
+  // the drum inset shows every piece but is small: refresh it on every third picture
+  const insetNow = !inset.hidden && (dirty || ++insetTick % 3 === 0);
+  for (const b of bodies) {
+    const dx = b.x, dy = b.y - sim.radius, m = b.r * 1.35 + 2;
+    const lx = dx * cb - dy * sb, ly = dx * sb + dy * cb;
+    const seen = lx * lx + ly * ly < (R + m) * (R + m) && ly > -m && ly * ct - lx * st < m;
+    if (seen || insetNow) computeOutline(b);
+    if (seen) visible.push(b);
+  }
+
+  // render the wedge once, in wedge-local pixels (apex at PAD,PAD; lower edge along +x)
+  const ww = Math.ceil(Rp * dpr) + 2 * PAD, wh = Math.ceil(Rp * st * dpr) + 2 * PAD;
+  if (wedge.width !== ww || wedge.height !== wh) { wedge.width = ww; wedge.height = wh; }
+  wctx.setTransform(1, 0, 0, 1, 0, 0);
+  // the light behind the glass: warm white at the centre, cooler toward the rim
+  const k = state.light;
+  const bg = wctx.createRadialGradient(PAD, PAD, 0, PAD, PAD, Rp * dpr);
+  bg.addColorStop(0, `rgb(${255 * k | 0},${252 * k | 0},${240 * k | 0})`);
+  bg.addColorStop(1, `rgb(${214 * k | 0},${222 * k | 0},${238 * k | 0})`);
+  wctx.globalCompositeOperation = "source-over";
+  wctx.fillStyle = bg; wctx.fillRect(0, 0, ww, wh);
+  wctx.translate(PAD, PAD); wctx.scale(s * dpr, s * dpr); wctx.rotate(beta); wctx.translate(0, -sim.radius);
+  wctx.lineWidth = 1 / (s * dpr);
+  wctx.lineJoin = "round";
+  wctx.globalCompositeOperation = "multiply";
+  for (const b of visible) drawDepth(wctx, b, palette[b.ci]);
+  const lite = QUALITY[perf.level].lite;
+  for (const b of visible) drawGlass(wctx, b, palette[b.ci], lite);
+
+  ctx.translate(W / 2, H / 2);
+  ctx.rotate(state.angle - Math.PI / 2);                // the image turns with the tube
+  const eps = 0.6 / Rp;                                 // overlap sectors slightly to hide seams
+  for (let k = 0; k < 2 * N; k++) {
+    ctx.save();
+    if (k & 1) { ctx.rotate((k + 1) * th); ctx.scale(1, -1); }
+    else ctx.rotate(k * th);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, Rp, -eps, th + eps); ctx.closePath(); ctx.clip();
+    ctx.drawImage(wedge, -PAD / dpr, -PAD / dpr, ww / dpr, wh / dpr);
+    ctx.restore();
+  }
+  ctx.beginPath(); ctx.arc(0, 0, Rp, 0, TAU);
+  ctx.lineWidth = 2; ctx.strokeStyle = "#3a3f58"; ctx.stroke();
+
+  if (insetNow) drawInset(th);
+}
+
+function drawInset(th) {
+  const w = inset.width, h = inset.height;
+  ictx.setTransform(1, 0, 0, 1, 0, 0);
+  ictx.clearRect(0, 0, w, h);
+  const Rd = sim.radius, s = (Math.min(w, h) / 2 - 6 * dpr) / Math.max(Rd, R * 0.75);
+  ictx.translate(w / 2, h / 2); ictx.scale(s, s);
+  ictx.lineWidth = 1.5 * dpr / s;
+  ictx.beginPath(); ictx.arc(0, 0, Rd, 0, TAU); ictx.fillStyle = "#0a0b11"; ictx.fill();
+  ictx.strokeStyle = "#4a506c"; ictx.stroke();
+  ictx.fillStyle = "#4a506c";
+  for (const p of paddles) { updateWorld(p); tracePath(ictx, p.parts[0].wv); ictx.fill(); }
+  for (const b of bodies) { tracePath(ictx, b.outline); ictx.fillStyle = palette[b.ci].flat; ictx.fill(); }
+  // the wedge the mirrors look at
+  ictx.beginPath(); ictx.moveTo(0, Rd);
+  ictx.arc(0, Rd, R, -Math.PI / 2 - th / 2, -Math.PI / 2 + th / 2); ictx.closePath();
+  ictx.fillStyle = "rgba(255,255,255,0.08)"; ictx.fill();
+  ictx.strokeStyle = "rgba(255,255,255,0.75)"; ictx.stroke();
+}
+
+// While paused the live simulation runs ahead of what is shown, so the chosen frame is put
+// into the bodies just for drawing and the live state is put back afterwards.
+function render() {
+  const f = state.paused ? TL.frames[TL.view] : null;
+  if (!f || f.n !== bodies.length) { draw(); return; }
+  const live = snapshot();
+  applyFrame(f, false);
+  draw();
+  applyFrame(live, false);
+}
+
+let last = performance.now(), acc = 0, wasActive = true, shownView = -1;
+function frame(now) {
+  const interval = now - last, dt = Math.min(interval / 1000, 0.05);
+  last = now;
+  const t0 = performance.now();
+  let active;
+  if (!state.paused) {
+    updateInput(dt, now);
+    acc += dt;
+    let n = 0;
+    while (acc >= STEP && n < 6) {
+      advance(); acc -= STEP; n++;
+      if (performance.now() - t0 > 14) { n = 6; break; }      // a slow device slows the motion, not the frame rate
+    }
+    if (n === 6) acc = 0;
+    // nothing to redraw while every piece is asleep and the tumbler is still
+    const moving = sim.omega !== 0 || bodies.some(b => !b.asleep);
+    active = moving || wasActive;
+    wasActive = moving;
+  } else {
+    // simulate ahead, a little per frame, until 30 s of future are available
+    sim.omega = TL.futureOmega;
+    for (let n = 0; n < 48 && TL.frames.length - 1 - TL.pauseIdx < TL_SPAN; n++) {
+      advance();
+      if ((n & 3) === 3 && performance.now() - t0 > 8) break;
+    }
+    TL.view = Math.max(0, Math.min(TL.frames.length - 1, TL.pauseIdx + Math.round(+el.scrub.value)));
+    active = TL.view !== shownView;
+    if (active) showScrub();
+    wasActive = true;
+  }
+  const t1 = performance.now();
+  if (active || dirty) {
+    render();
+    dirty = false;
+    shownView = state.paused ? TL.view : -1;
+    perf.drawn++;
+    perf.drawMs += performance.now() - t1;
+  }
+  perf.physMs += t1 - t0;
+
+  // watch the frame rate; ignore gaps from a hidden tab
+  if (interval < 200) { perf.frames++; perf.span += interval; }
+  if (perf.frames >= 40) {
+    const mean = perf.span / perf.frames;
+    perf.fps = 1000 / mean;
+    if (perf.show) {
+      const q = QUALITY[perf.level];
+      $("stats").textContent =
+        perf.fps.toFixed(0) + " fps  quality " + perf.level + (q.lite ? " lite" : "") + "  dpr " + dpr.toFixed(2) + "\n" +
+        "physics " + (perf.physMs / perf.frames).toFixed(1) + " ms  draw " + (perf.drawn ? perf.drawMs / perf.drawn : 0).toFixed(1) + " ms (" + perf.drawn + "/" + perf.frames + ")\n" +
+        "awake " + bodies.filter(b => !b.asleep).length + "/" + bodies.length + "  tilt " + (motion.active ? motion.tilt.toFixed(0) + "° via " + motion.source : "off") + "\n" +
+        "secure " + (window.isSecureContext ? "yes" : "NO") + "  in a frame " + (diag.framed ? "YES" : "no") + "  listening " + (diag.listening ? "yes" : "NO") + "\n" +
+        "sensor permission " + diag.permission + "  2nd route " + diag.generic + "\n" +
+        "page policy " + pagePolicy() + "  from " + location.protocol + "//" + location.host.slice(0, 28) + "\n" +
+        "orientation events " + motion.orientEvents + " (+" + motion.orientEmpty + " empty)\n" +
+        "motion events " + diag.rawMotion + " raw, " + motion.events + " usable  peak " + motion.peak.toFixed(1) + " m/s²";
+      motion.events = 0; motion.peak = 0; motion.orientEmpty = 0; diag.rawMotion = 0;
+      if (motion.orientEvents > 0) motion.orientEvents = 1;        // keep "seen", restart the count
+    }
+    // slower than about 42 pictures a second while actually drawing: step the quality down
+    if (!state.paused && perf.drawn >= 30 && mean > 24) setQuality(perf.level + 1);
+    perf.frames = 0; perf.drawn = 0; perf.span = 0; perf.physMs = 0; perf.drawMs = 0;
+  }
+  requestAnimationFrame(frame);
+}
+
+readControls();
+makePaddles(3);
+setCount(+el.count.value, state.lo, state.hi);
+buildPalette();
+resetTimeline();
+applyLang();
+$("stats").hidden = !perf.show;
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
