@@ -214,7 +214,7 @@
     </div>
     <div class="btns quickbtns">
       <button id="pause" type="button" class="primary"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pause"/></svg><span class="txt"></span></button>
-      <button id="showInset" type="button" aria-pressed="true" data-i18n-aria="showDrum"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-drum"/></svg><span class="txt" data-i18n="showDrum"></span></button>
+      <button id="showInset" type="button" aria-pressed="false" data-i18n-aria="showDrum"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-drum"/></svg><span class="txt" data-i18n="showDrum"></span></button>
       <button id="moreBtn" type="button" aria-expanded="false" aria-controls="more"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-more"/></svg><span class="txt"></span></button>
     </div>
   </div>
@@ -280,7 +280,7 @@
 
 <main id="stage">
   <canvas id="view"></canvas>
-  <canvas id="inset"></canvas>
+  <canvas id="inset" hidden></canvas>
   <div id="lever" role="slider" tabindex="0" aria-orientation="vertical" data-i18n-aria="lever"
        aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
     <span class="lever-cap">&#8635;</span>
@@ -1135,7 +1135,7 @@ $("sizeDual").addEventListener("pointerdown", pickThumb, true);
 
 $("shake").addEventListener("click", () => structural(shake));
 $("pause").addEventListener("click", () => setPaused(!state.paused));
-$("recolor").addEventListener("click", () => { shuffleJewels(); buildPalette(); });
+$("recolor").addEventListener("click", () => { shuffleJewels(); buildPalette(); paintMural(); });
 $("reshape").addEventListener("click", () => structural(() => reshapeAll(state.lo, state.hi)));
 $("showInset").addEventListener("click", e => {
   const on = inset.hidden;                   // pressed = the drum inset is showing
@@ -1310,20 +1310,39 @@ function startMotion() {
 }
 if (window.DeviceOrientationEvent) {
   const DO = window.DeviceOrientationEvent, DM = window.DeviceMotionEvent;
-  const mustAsk = typeof DO.requestPermission === "function" || (DM && typeof DM.requestPermission === "function");
-  if (!mustAsk) startMotion();
-  else {                                     // iOS only hands out sensor data after a tap
+  // Listen straight away: most browsers just start sending data. Some (iOS, and newer Chromium)
+  // also have a permission call that only works from a tap, so on touch devices offer a button
+  // for it; it disappears as soon as sensor data arrives.
+  startMotion();
+  const canAsk = typeof DO.requestPermission === "function" || (DM && typeof DM.requestPermission === "function");
+  if (canAsk && matchMedia("(pointer: coarse)").matches) {
     $("motionAsk").hidden = false;
     $("motionAsk").addEventListener("click", async () => {
       try {
-        const r1 = typeof DO.requestPermission === "function" ? await DO.requestPermission() : "granted";
+        if (typeof DO.requestPermission === "function") await DO.requestPermission();
         if (DM && typeof DM.requestPermission === "function") await DM.requestPermission();
-        if (r1 === "granted") startMotion();
       } catch (e) { /* denied: the lever stays available */ }
       $("motionAsk").hidden = true;
     });
   }
 } else setTimeout(startGenericSensor, 0);     // no classic sensor events in this browser at all
+
+// Screen wake lock: held while the device is being used as the control, let go a minute after the
+// last tilt or shake so an abandoned phone can still go to sleep. The browser drops the lock
+// whenever the page is hidden; it is simply requested again at the next tilt.
+const wake = { lock: null, pending: false, until: 0 };
+function keepAwake(now) {
+  wake.until = now + 60000;
+  if (wake.lock || wake.pending || !navigator.wakeLock || document.visibilityState !== "visible") return;
+  wake.pending = true;
+  navigator.wakeLock.request("screen")
+    .then(lock => { wake.lock = lock; lock.addEventListener("release", () => { wake.lock = null; }); })
+    .catch(() => { /* refused (battery saver, unsupported): nothing to do */ })
+    .then(() => { wake.pending = false; });
+}
+function relaxWake(now) {
+  if (wake.lock && now > wake.until) { const l = wake.lock; wake.lock = null; l.release().catch(() => {}); }
+}
 
 function updateInput(dt, now) {
   if (motion.active) {
@@ -1331,6 +1350,7 @@ function updateInput(dt, now) {
     const target = mag <= TILT_DEAD ? 0 : Math.sign(motion.tilt) * Math.min(1, (mag - TILT_DEAD) / (TILT_FULL - TILT_DEAD));
     lever.value += (target - lever.value) * Math.min(1, dt * 10);
     if (target === 0 && Math.abs(lever.value) < 0.01) lever.value = 0;
+    if (target !== 0 || motion.kick > 0) keepAwake(now);
     applyShake();
   } else if (!lever.held) {
     if (lever.key) lever.value = Math.max(-1, Math.min(1, lever.value + lever.key * dt * 1.5));
@@ -1418,8 +1438,9 @@ function drawDepth(c, b, col) {
 
 function drawGlass(c, b, col, lite) {
   const o = b.outline, ins = b.inset, n = o.length, r = b.r, x = b.x, y = b.y;
-  // The body filters the light behind it, so stacked pieces mix like real coloured glass.
-  c.globalCompositeOperation = "multiply";
+  // The body is laid over the mural with some of it showing through. (Multiplying it in, as real
+  // glass would, turns most pieces nearly black against saturated neon.)
+  c.globalCompositeOperation = "source-over";
   tracePath(c, o);
   if (lite) c.fillStyle = col.g1;            // gradients are costly on phone GPUs
   else {
@@ -1516,6 +1537,91 @@ function drawGlassBatched(c, list) {
   for (let i = 0; i < nC; i++) { c.strokeStyle = palette[i].liteRim; c.stroke(body[i]); }
 }
 
+// ---- backdrop: a random 80s neon pop-art mural painted on the back of the tumbler.
+// Flat blocks of colour cut by random lines, heavy black outlines, stripes and dots, and a
+// scatter of triangles, rings, zigzags and confetti. It is painted once into its own canvas
+// and turns with the tumbler, so the mirrors see a different part of it as it rotates.
+const NEON = ["#ff2d95", "#00e5ff", "#ffe600", "#7d2bff", "#39ff14", "#ff6b00", "#0a84ff", "#ff3b3b", "#ff9ff3", "#fdfdfd"];
+const INK = "#0b0b12";
+const mural = document.createElement("canvas");
+function splitPolygon(p, px, py, nx, ny) {
+  const a = [], b = [];
+  for (let i = 0; i < p.length; i++) {
+    const cur = p[i], nxt = p[(i + 1) % p.length];
+    const dc = (cur.x - px) * nx + (cur.y - py) * ny, dn = (nxt.x - px) * nx + (nxt.y - py) * ny;
+    (dc >= 0 ? a : b).push(cur);
+    if ((dc > 0 && dn < 0) || (dc < 0 && dn > 0)) {
+      const t = dc / (dc - dn), q = { x: cur.x + (nxt.x - cur.x) * t, y: cur.y + (nxt.y - cur.y) * t };
+      a.push(q); b.push(q);
+    }
+  }
+  return [a, b];
+}
+function paintMural() {
+  const S = 1280, c = mural.getContext("2d");
+  mural.width = mural.height = S;
+  const pick = not => { let col; do col = NEON[randInt(0, NEON.length - 1)]; while (col === not); return col; };
+  const area = p => Math.abs(signedArea(p));
+
+  // colour blocks: keep cutting the biggest block in two along a random line
+  let blocks = [[{ x: 0, y: 0 }, { x: S, y: 0 }, { x: S, y: S }, { x: 0, y: S }]];
+  for (let guard = 0; blocks.length < 36 && guard < 400; guard++) {
+    blocks.sort((p, q) => area(q) - area(p));
+    const p = blocks.shift(), spread = Math.sqrt(area(p)) * 0.18;
+    let cx = 0, cy = 0;
+    for (const v of p) { cx += v.x / p.length; cy += v.y / p.length; }
+    const ang = rand(0, Math.PI);
+    const [a, b] = splitPolygon(p, cx + rand(-spread, spread), cy + rand(-spread, spread), Math.cos(ang), Math.sin(ang));
+    if (a.length >= 3 && b.length >= 3 && area(a) > 1 && area(b) > 1) blocks.push(a, b); else blocks.push(p);
+  }
+  c.lineJoin = "round"; c.lineCap = "round";
+  let last = "";
+  for (const p of blocks) {
+    const col = pick(last); last = col;
+    tracePath(c, p); c.fillStyle = col; c.fill();
+    const roll = Math.random();
+    if (roll < 0.45) {                                   // stripes or dots inside the block
+      c.save(); tracePath(c, p); c.clip();
+      c.fillStyle = c.strokeStyle = Math.random() < 0.5 ? INK : pick(col);
+      if (roll < 0.25) {
+        const step = S * rand(0.018, 0.04), ang = rand(0, Math.PI);
+        c.translate(S / 2, S / 2); c.rotate(ang); c.lineWidth = step * rand(0.25, 0.5); c.lineCap = "butt";
+        c.beginPath();
+        for (let y = -S; y <= S; y += step) { c.moveTo(-S, y); c.lineTo(S, y); }
+        c.stroke();
+      } else {
+        const step = S * rand(0.02, 0.035), r = step * rand(0.16, 0.3);
+        c.beginPath();
+        for (let y = 0, row = 0; y <= S; y += step, row++) for (let x = (row % 2) * step / 2; x <= S; x += step) { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); }
+        c.fill();
+      }
+      c.restore(); c.lineCap = "round";
+    }
+    tracePath(c, p); c.strokeStyle = INK; c.lineWidth = S * 0.007; c.stroke();
+  }
+
+  // scattered shapes, each with a hard black drop shadow
+  const shadow = S * 0.006;
+  for (let i = 0; i < 46; i++) {
+    const x = rand(0, S), y = rand(0, S), size = S * rand(0.018, 0.055), col = pick(""), kind = randInt(0, 4);
+    for (const pass of [0, 1]) {
+      c.save();
+      c.translate(x + (pass ? 0 : shadow), y + (pass ? 0 : shadow)); c.rotate(i * 2.4);
+      c.fillStyle = c.strokeStyle = pass ? col : INK;
+      c.lineWidth = size * 0.28;
+      c.beginPath();
+      if (kind === 0) { c.moveTo(0, -size); c.lineTo(size * 0.9, size * 0.7); c.lineTo(-size * 0.9, size * 0.7); c.closePath(); c.fill(); }
+      else if (kind === 1) { c.arc(0, 0, size * 0.7, 0, TAU); c.stroke(); }
+      else if (kind === 2) {                             // zigzag
+        for (let k = 0; k < 7; k++) c.lineTo((k - 3) * size * 0.5, (k % 2 ? -1 : 1) * size * 0.35);
+        c.stroke();
+      } else if (kind === 3) { c.rect(-size * 0.9, -size * 0.22, size * 1.8, size * 0.44); c.fill(); }
+      else { c.arc(0, 0, size * 0.55, 0, TAU); c.fill(); }
+      c.restore();
+    }
+  }
+}
+
 const wedge = document.createElement("canvas"), wctx = wedge.getContext("2d");
 const PAD = 3;                              // device pixels of margin around the wedge image
 const visible = [];
@@ -1545,29 +1651,38 @@ function draw() {
   const ww = Math.ceil(Rp * dpr) + 2 * PAD, wh = Math.ceil(Rp * Math.min(1, st + 0.01) * dpr) + 2 * PAD;
   if (wedge.width !== ww || wedge.height !== wh) { wedge.width = ww; wedge.height = wh; }
   wctx.setTransform(1, 0, 0, 1, 0, 0);
-  // the light behind the glass: warm white at the centre, cooler toward the rim
-  const k = state.light;
-  const bg = wctx.createRadialGradient(PAD, PAD, 0, PAD, PAD, Rp * dpr);
-  bg.addColorStop(0, `rgb(${255 * k | 0},${252 * k | 0},${240 * k | 0})`);
-  bg.addColorStop(1, `rgb(${214 * k | 0},${222 * k | 0},${238 * k | 0})`);
   wctx.globalCompositeOperation = "source-over";
-  wctx.fillStyle = bg; wctx.fillRect(0, 0, ww, wh);
+  wctx.globalAlpha = 1;
+  wctx.fillStyle = "#0b0c13"; wctx.fillRect(0, 0, ww, wh);
   wctx.translate(PAD, PAD); wctx.scale(s * dpr, s * dpr); wctx.rotate(beta); wctx.translate(0, -sim.radius);
+  // the mural on the back of the tumbler, turning with it; the backlight setting is its brightness
+  wctx.save();
+  wctx.rotate(state.angle);
+  wctx.globalAlpha = state.light;
+  wctx.drawImage(mural, -sim.radius, -sim.radius, 2 * sim.radius, 2 * sim.radius);
+  wctx.restore();
   wctx.lineWidth = 1 / (s * dpr);
   wctx.lineJoin = "round";
   if (QUALITY[perf.level].lite) drawGlassBatched(wctx, visible);
   else {
-    wctx.globalCompositeOperation = "multiply";
+    wctx.globalCompositeOperation = "source-over";
     for (const b of visible) drawDepth(wctx, b, palette[b.ci]);
     for (const b of visible) drawGlass(wctx, b, palette[b.ci], false);
   }
-  // Cut the image down to the wedge itself (slightly wider, to hide the seams), so that placing
-  // the 2N reflections needs no clipping: just one image draw each.
-  const eps = 0.6 / Rp;
+  // Cut the image down to the wedge, so that placing the 2N reflections needs no clipping.
+  // Both straight edges are pushed out by a constant 1.5 px: each reflection then overlaps its
+  // neighbour with solid picture, and the soft (anti-aliased) edge of one always lands on top of
+  // the other's picture, never on the background. That is what used to show as thin lines
+  // along the mirrors.
+  const grow = 1.5, back = grow / Math.sin(th / 2);
+  const ax = PAD - back * Math.cos(th / 2), ay = PAD - grow, far = Rp * dpr * 2.5 + back;
   wctx.setTransform(1, 0, 0, 1, 0, 0);
   wctx.globalCompositeOperation = "destination-in";
-  wctx.beginPath(); wctx.moveTo(PAD - 1, PAD - 1); wctx.arc(PAD, PAD, Rp * dpr + PAD, -eps, th + eps); wctx.closePath();
-  wctx.fillStyle = "#000"; wctx.fill();
+  wctx.fillStyle = "#000";
+  wctx.beginPath(); wctx.moveTo(ax, ay); wctx.lineTo(ax + far, ay); wctx.lineTo(ax + far * ct, ay + far * st); wctx.closePath();
+  wctx.fill();
+  wctx.beginPath(); wctx.arc(PAD, PAD, Rp * dpr + 1, 0, TAU);       // and to the round rim
+  wctx.fill();
   wctx.globalCompositeOperation = "source-over";
 
   ctx.translate(W / 2, H / 2);
@@ -1648,6 +1763,7 @@ function frame(now) {
     if (active) showScrub();
     wasActive = true;
   }
+  relaxWake(now);
   const t1 = performance.now();
   if (active || dirty) {
     render();
@@ -1670,7 +1786,7 @@ function frame(now) {
         "physics " + (perf.physMs / perf.frames).toFixed(1) + " ms  draw " + (perf.drawn ? perf.drawMs / perf.drawn : 0).toFixed(1) + " ms (" + perf.drawn + "/" + perf.frames + ")\n" +
         "awake " + bodies.filter(b => !b.asleep).length + "/" + bodies.length + "  tilt " + (motion.active ? motion.tilt.toFixed(0) + "° via " + motion.source : "off") + "\n" +
         "secure " + (window.isSecureContext ? "yes" : "NO") + "  in a frame " + (diag.framed ? "YES" : "no") + "  listening " + (diag.listening ? "yes" : "NO") + "\n" +
-        "sensor permission " + diag.permission + "  2nd route " + diag.generic + "\n" +
+        "sensor permission " + diag.permission + "  2nd route " + diag.generic + "  screen lock " + (wake.lock ? "held" : "off") + "\n" +
         "page policy " + pagePolicy() + "  from " + location.protocol + "//" + location.host.slice(0, 28) + "\n" +
         "orientation events " + motion.orientEvents + " (+" + motion.orientEmpty + " empty)\n" +
         "motion events " + diag.rawMotion + " raw, " + motion.events + " usable  peak " + motion.peak.toFixed(1) + " m/s²";
@@ -1688,6 +1804,7 @@ readControls();
 makePaddles(3);
 setCount(+el.count.value, state.lo, state.hi);
 buildPalette();
+paintMural();
 resetTimeline();
 applyLang();
 $("stats").hidden = !perf.show;
