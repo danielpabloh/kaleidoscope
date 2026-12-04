@@ -189,6 +189,7 @@
     <symbol id="i-recolor" viewBox="0 0 24 24"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/></symbol>
     <symbol id="i-reshape" viewBox="0 0 24 24"><path d="M7 3l4 7H3z"/><circle cx="17" cy="6.5" r="3.5"/><rect x="4" y="14" width="7" height="7" rx="1"/><path d="M17 13.5l3.5 3.5-3.5 3.5-3.5-3.5z"/></symbol>
     <symbol id="i-shake" viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16" rx="2"/><path d="M4.5 8v8M19.5 8v8M1.5 10.5v3M22.5 10.5v3"/></symbol>
+    <symbol id="i-stats" viewBox="0 0 24 24"><path d="M4 20h16M7 20v-6M12 20V6M17 20v-9"/></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
   </defs>
 </svg>
@@ -269,6 +270,10 @@
         <option value="es">Español</option>
         <option value="en">English</option>
       </select>
+    </div>
+
+    <div class="btns one">
+      <button id="statsBtn" type="button" aria-pressed="false" data-i18n-aria="stats"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-stats"/></svg><span class="txt" data-i18n="stats"></span></button>
     </div>
   </div>
 </aside>
@@ -847,7 +852,7 @@ const I18N = {
     gravity: "Gravity", light: "Backlight",
     shake: "Shake", pause: "Pause", resume: "Resume", recolor: "New colors", reshape: "New shapes",
     showDrum: "Show the drum", language: "Language",
-    more: "More settings", less: "Fewer settings",
+    more: "More settings", less: "Fewer settings", stats: "Show performance stats",
     time: "Rewind / advance", save: "Save image", seconds: "s",
     lever: "Rotate the kaleidoscope",
     enableMotion: "Tap to enable tilt and shake",
@@ -866,7 +871,7 @@ const I18N = {
     gravity: "Gravedad", light: "Luz de fondo",
     shake: "Agitar", pause: "Pausa", resume: "Reanudar", recolor: "Nuevos colores", reshape: "Nuevas formas",
     showDrum: "Mostrar el tambor", language: "Idioma",
-    more: "Más ajustes", less: "Menos ajustes",
+    more: "Más ajustes", less: "Menos ajustes", stats: "Mostrar estadísticas de rendimiento",
     time: "Retroceder / avanzar", save: "Guardar imagen", seconds: "s",
     lever: "Girar el caleidoscopio",
     enableMotion: "Toca para activar la inclinación y el agitado",
@@ -1139,6 +1144,12 @@ $("showInset").addEventListener("click", e => {
   resize();
 });
 $("save").addEventListener("click", saveImage);
+$("statsBtn").addEventListener("click", e => {
+  perf.show = !perf.show;
+  e.currentTarget.setAttribute("aria-pressed", perf.show);
+  $("stats").textContent = "…";
+  $("stats").hidden = !perf.show;
+});
 
 // Spring-loaded rotation lever: value in [-1, 1], up = clockwise (right), down = counter-clockwise (left).
 // Speed grows with the distance from the midpoint; on release it returns to the middle and rotation stops.
@@ -1343,7 +1354,7 @@ const QUALITY = [
 const perf = {
   base: matchMedia("(pointer: coarse)").matches ? 2 : 0, level: 0,
   frames: 0, drawn: 0, span: 0, physMs: 0, drawMs: 0, fps: 0,
-  show: true,                               // TEMPORARY: stats readout on for everyone while tuning on a phone
+  show: false,                              // stats readout, switched on from the button at the end of the settings
 };
 perf.level = perf.base;
 let dirty = true;                           // something other than the simulation changed the picture
