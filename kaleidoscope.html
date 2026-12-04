@@ -86,6 +86,13 @@
   button.primary { background: #24405c; border-color: #35618a; }
   button.primary:hover { background: #2c4d6e; }
   button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .swatches .swatch {
+    width: 28px; height: 28px; padding: 0; border-radius: 50%;
+    border: 2px solid var(--panel-edge); box-shadow: 0 0 0 1px rgba(0,0,0,.5) inset;
+  }
+  .swatches .swatch[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  #bgCustom { width: 34px; height: 30px; padding: 0; border: 1px solid var(--panel-edge); border-radius: 6px; background: none; cursor: pointer; }
   /* buttons carry both an icon and a label: labels on wide screens, icons on phones */
   .ico { display: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -122,7 +129,7 @@
 
   #lever {
     position: absolute; right: 18px; top: 50%; transform: translateY(-50%);
-    height: min(70%, 420px); width: 44px;
+    height: min(70%, 420px); width: 44px; padding: 8px 0; border-radius: 22px; background: rgba(13,14,20,.6);
     display: flex; flex-direction: column; align-items: center; gap: 6px;
     touch-action: none; user-select: none; cursor: grab; outline: none;
   }
@@ -249,6 +256,18 @@
     <div class="ctl">
       <div class="ctl-head"><label for="grav" data-i18n="gravity">Gravity</label><output id="gravOut"></output></div>
       <input type="range" id="grav" min="0" max="100" step="1" value="50">
+    </div>
+
+    <div class="ctl">
+      <div class="ctl-head"><span class="lbl" data-i18n="bgColor">Background color</span></div>
+      <div class="swatches" id="swatches">
+        <input type="color" id="bgCustom" value="#ffffff" data-i18n-aria="bgCustom">
+      </div>
+    </div>
+
+    <div class="ctl">
+      <div class="ctl-head"><label for="opacity" data-i18n="opacity">Background opacity</label><output id="opacityOut"></output></div>
+      <input type="range" id="opacity" min="0" max="100" step="1" value="100">
     </div>
 
     <div class="ctl">
@@ -830,14 +849,14 @@ function step(h) {
 const $ = id => document.getElementById(id);
 const el = {
   mirrors: $("mirrors"), colors: $("colors"), count: $("count"),
-  sizeLo: $("sizeLo"), sizeHi: $("sizeHi"), grav: $("grav"), drum: $("drum"), light: $("light"),
+  sizeLo: $("sizeLo"), sizeHi: $("sizeHi"), grav: $("grav"), drum: $("drum"), light: $("light"), opacity: $("opacity"),
   scrub: $("scrub"), lang: $("lang"),
 };
 const view = $("view"), ctx = view.getContext("2d");
 const inset = $("inset"), ictx = inset.getContext("2d");
 const stage = $("stage");
 
-const state = { mirrors: 3, colors: 5, lo: 65, hi: 100, paused: false, angle: 0, light: 1 };
+const state = { mirrors: 3, colors: 5, lo: 65, hi: 100, paused: false, angle: 0, light: 1, bg: [255, 255, 255], bgAlpha: 1 };
 let palette = [];
 
 // ---- languages
@@ -850,6 +869,7 @@ const I18N = {
     sizeHint: "100 = 10% of the kaleidoscope radius",
     drum: "Tumbler radius", drumHint: "relative to the kaleidoscope radius",
     gravity: "Gravity", light: "Backlight",
+    bgColor: "Background color", bgCustom: "Custom background color", opacity: "Background opacity",
     shake: "Shake", pause: "Pause", resume: "Resume", recolor: "New colors", reshape: "New shapes",
     showDrum: "Show the drum", language: "Language",
     more: "More settings", less: "Fewer settings", stats: "Show performance stats",
@@ -869,6 +889,7 @@ const I18N = {
     sizeHint: "100 = 10 % del radio del caleidoscopio",
     drum: "Radio del tambor", drumHint: "relativo al radio del caleidoscopio",
     gravity: "Gravedad", light: "Luz de fondo",
+    bgColor: "Color de fondo", bgCustom: "Color de fondo personalizado", opacity: "Opacidad del fondo",
     shake: "Agitar", pause: "Pausa", resume: "Reanudar", recolor: "Nuevos colores", reshape: "Nuevas formas",
     showDrum: "Mostrar el tambor", language: "Idioma",
     more: "Más ajustes", less: "Menos ajustes", stats: "Mostrar estadísticas de rendimiento",
@@ -966,6 +987,8 @@ function readControls() {
   state.lo = +el.sizeLo.value;
   state.hi = +el.sizeHi.value;
   state.light = +el.light.value / 100;
+  state.bgAlpha = +el.opacity.value / 100;
+  $("opacityOut").textContent = el.opacity.value + "%";
   sim.gravity = +el.grav.value / 100 * 3000;
   sim.radius = +el.drum.value / 100 * R;
   $("mirrorsOut").textContent = state.mirrors;
@@ -1081,7 +1104,9 @@ function saveImage() {
   const side = Math.min(view.width, view.height, Math.ceil((lastRp + 3) * 2 * dpr));
   const c = document.createElement("canvas");
   c.width = c.height = side;
-  c.getContext("2d").drawImage(view, Math.round(view.width / 2 - side / 2), Math.round(view.height / 2 - side / 2), side, side, 0, 0, side, side);
+  const c2 = c.getContext("2d");
+  c2.beginPath(); c2.arc(side / 2, side / 2, (lastRp + 1.5) * dpr, 0, TAU); c2.clip();
+  c2.drawImage(view, Math.round(view.width / 2 - side / 2), Math.round(view.height / 2 - side / 2), side, side, 0, 0, side, side);
   const d = new Date(), p2 = v => String(v).padStart(2, "0");
   const name = `${t("fileName")}-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.png`;
   c.toBlob(async blob => {
@@ -1103,6 +1128,27 @@ function saveImage() {
 // ---- controls
 el.mirrors.addEventListener("input", readControls);
 el.light.addEventListener("input", readControls);
+el.opacity.addEventListener("input", readControls);
+
+// Background of the kaleidoscope itself: one solid colour, picked from a small palette or the
+// colour box. Its opacity lets the mural behind show through; the backlight is its brightness.
+const BG_COLORS = ["#ffffff", "#fff3d6", "#ffe1ec", "#e6dcff", "#d3ecff", "#d8ffe6", "#fff59a", "#8a8f9c", "#0b0c13"];
+function setBackground(hex) {
+  const v = parseInt(hex.slice(1), 16);
+  state.bg = [v >> 16 & 255, v >> 8 & 255, v & 255];
+  for (const b of swatchButtons) b.setAttribute("aria-pressed", b.dataset.color === hex);
+  $("bgCustom").value = hex;
+}
+const swatchButtons = BG_COLORS.map(hex => {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "swatch"; b.dataset.color = hex;
+  b.style.background = hex; b.title = hex; b.setAttribute("aria-label", hex);
+  b.addEventListener("click", () => setBackground(hex));
+  $("swatches").insertBefore(b, $("bgCustom"));
+  return b;
+});
+$("bgCustom").addEventListener("input", e => setBackground(e.target.value));
+setBackground(BG_COLORS[0]);
 el.colors.addEventListener("input", () => { readControls(); buildPalette(); });
 el.grav.addEventListener("input", () => structural(readControls));
 el.drum.addEventListener("input", () => structural(readControls));
@@ -1537,10 +1583,10 @@ function drawGlassBatched(c, list) {
   for (let i = 0; i < nC; i++) { c.strokeStyle = palette[i].liteRim; c.stroke(body[i]); }
 }
 
-// ---- backdrop: a random 80s neon pop-art mural painted on the back of the tumbler.
+// ---- backdrop: a random 80s neon pop-art mural filling the area around (and, when the
+// kaleidoscope's own background is made translucent, behind) the kaleidoscope.
 // Flat blocks of colour cut by random lines, heavy black outlines, stripes and dots, and a
-// scatter of triangles, rings, zigzags and confetti. It is painted once into its own canvas
-// and turns with the tumbler, so the mirrors see a different part of it as it rotates.
+// scatter of triangles, rings, zigzags and confetti. It is painted once into its own canvas.
 const NEON = ["#ff2d95", "#00e5ff", "#ffe600", "#7d2bff", "#39ff14", "#ff6b00", "#0a84ff", "#ff3b3b", "#ff9ff3", "#fdfdfd"];
 const INK = "#0b0b12";
 const mural = document.createElement("canvas");
@@ -1651,16 +1697,11 @@ function draw() {
   const ww = Math.ceil(Rp * dpr) + 2 * PAD, wh = Math.ceil(Rp * Math.min(1, st + 0.01) * dpr) + 2 * PAD;
   if (wedge.width !== ww || wedge.height !== wh) { wedge.width = ww; wedge.height = wh; }
   wctx.setTransform(1, 0, 0, 1, 0, 0);
+  // only the glass goes into the wedge image; the background is painted once, under all of it
   wctx.globalCompositeOperation = "source-over";
   wctx.globalAlpha = 1;
-  wctx.fillStyle = "#0b0c13"; wctx.fillRect(0, 0, ww, wh);
+  wctx.clearRect(0, 0, ww, wh);
   wctx.translate(PAD, PAD); wctx.scale(s * dpr, s * dpr); wctx.rotate(beta); wctx.translate(0, -sim.radius);
-  // the mural on the back of the tumbler, turning with it; the backlight setting is its brightness
-  wctx.save();
-  wctx.rotate(state.angle);
-  wctx.globalAlpha = state.light;
-  wctx.drawImage(mural, -sim.radius, -sim.radius, 2 * sim.radius, 2 * sim.radius);
-  wctx.restore();
   wctx.lineWidth = 1 / (s * dpr);
   wctx.lineJoin = "round";
   if (QUALITY[perf.level].lite) drawGlassBatched(wctx, visible);
@@ -1685,7 +1726,13 @@ function draw() {
   wctx.fill();
   wctx.globalCompositeOperation = "source-over";
 
+  // mural across the whole stage, then the kaleidoscope's own solid background on top of it
+  const cover = Math.max(W, H);
+  ctx.drawImage(mural, (W - cover) / 2, (H - cover) / 2, cover, cover);
   ctx.translate(W / 2, H / 2);
+  const kl = state.light;
+  ctx.fillStyle = `rgba(${state.bg[0] * kl | 0},${state.bg[1] * kl | 0},${state.bg[2] * kl | 0},${state.bgAlpha})`;
+  ctx.beginPath(); ctx.arc(0, 0, Rp, 0, TAU); ctx.fill();
   ctx.rotate(state.angle - Math.PI / 2);                // the image turns with the tube
   for (let k = 0; k < 2 * N; k++) {
     ctx.save();
