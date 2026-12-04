@@ -931,6 +931,9 @@ function buildPalette() {
       g2: `hsla(${h},100%,${l}%,0.94)`,          // thick far side
       side: `hsla(${h},100%,${l}%,0.85)`,
       deep: `hsl(${h},100%,${l - 4}%)`,
+      liteBody: `hsla(${h},100%,${l + 3}%,0.86)`,
+      liteSide: `hsla(${h},100%,${Math.round(l * 0.62)}%,0.9)`,
+      liteRim: `hsla(${h},100%,${Math.round(l * 0.5)}%,0.85)`,
       rim: `hsla(${h},100%,${Math.round(l * 0.6)}%,0.8)`,
     });
   }
@@ -1329,14 +1332,16 @@ function updateInput(dt, now) {
   showLever();
 }
 
-// Rendering quality. Phones start one level down; if frames keep arriving late the level drops
-// further by itself (lower resolution first, then simpler glass shading). It never climbs back
-// on its own, so it cannot flip-flop; changing the particle count gives it a fresh start.
+// Rendering quality. "lite" is a different renderer, not just a cheaper look: instead of about
+// ten separate drawing operations per piece (with the blend mode changing between them, which
+// phone GPUs handle very badly) it draws all pieces in a few dozen batched operations.
+// Phones start on it. If frames still arrive late the level drops further by itself; it never
+// climbs back on its own, so it cannot flip-flop. Changing the particle count resets it.
 const QUALITY = [
   { dpr: 2, lite: false }, { dpr: 1.5, lite: false }, { dpr: 1.5, lite: true }, { dpr: 1, lite: true },
 ];
 const perf = {
-  base: matchMedia("(pointer: coarse)").matches ? 1 : 0, level: 0,
+  base: matchMedia("(pointer: coarse)").matches ? 2 : 0, level: 0,
   frames: 0, drawn: 0, span: 0, physMs: 0, drawMs: 0, fps: 0,
   show: true,                               // TEMPORARY: stats readout on for everyone while tuning on a phone
 };
@@ -1448,6 +1453,58 @@ function drawGlass(c, b, col, lite) {
   c.fillStyle = rg; c.fill();
 }
 
+// ---- batched glass (phones). Same geometry as drawDepth/drawGlass, but every polygon is added
+// to one of a small set of shared paths: per colour for bodies and sides, per brightness step
+// for the facets and glints. Plain alpha blending only, so the GPU can draw each path in one go.
+const LIT_STEPS = [0.12, 0.28, 0.45, 0.65, 0.88], DARK_STEPS = [0.07, 0.14, 0.22, 0.3], GLINT_STEPS = [0.12, 0.24, 0.38, 0.55];
+function poly(path, pts) {
+  path.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) path.lineTo(pts[i].x, pts[i].y);
+  path.closePath();
+}
+function drawGlassBatched(c, list) {
+  const nC = palette.length, side = [], body = [];
+  for (let i = 0; i < nC; i++) { side.push(new Path2D()); body.push(new Path2D()); }
+  const lit = LIT_STEPS.map(() => new Path2D()), dark = DARK_STEPS.map(() => new Path2D()), glint = GLINT_STEPS.map(() => new Path2D());
+  for (const b of list) {
+    const o = b.outline, ins = b.inset, n = o.length, t = b.r * 0.16 + 1;
+    const dx = -LX * t, dy = -LY * t, sd = side[b.ci];
+    poly(body[b.ci], o);
+    for (let i = 0; i < n; i++) {
+      const a = o[i], q = o[(i + 1) % n];
+      const ex = q.x - a.x, ey = q.y - a.y;
+      if (ey * dx - ex * dy > 0) {                                  // visible side face
+        sd.moveTo(a.x, a.y); sd.lineTo(q.x, q.y); sd.lineTo(q.x + dx, q.y + dy); sd.lineTo(a.x + dx, a.y + dy); sd.closePath();
+      }
+      const l = (ey * LX - ex * LY) / (Math.hypot(ex, ey) || 1);
+      let p;
+      if (l > 0) {
+        const al = 0.3 * l + 0.6 * Math.pow(l, 10);
+        if (al < 0.05) continue;
+        p = lit[Math.min(LIT_STEPS.length - 1, Math.floor(al / 0.9 * LIT_STEPS.length))];
+      } else {
+        if (l > -0.12) continue;
+        p = dark[Math.min(DARK_STEPS.length - 1, Math.floor(-l * DARK_STEPS.length))];
+      }
+      const ia = ins[i], iq = ins[(i + 1) % n];
+      p.moveTo(a.x, a.y); p.lineTo(q.x, q.y); p.lineTo(iq.x, iq.y); p.lineTo(ia.x, ia.y); p.closePath();
+    }
+    const flare = Math.pow(Math.max(0, Math.cos(b.a * 2 + b.u * 6)), 8);
+    poly(glint[Math.min(GLINT_STEPS.length - 1, Math.floor(flare * GLINT_STEPS.length))], ins);
+  }
+  c.globalCompositeOperation = "source-over";
+  c.globalAlpha = 1;
+  for (let i = 0; i < nC; i++) { c.fillStyle = palette[i].liteSide; c.fill(side[i]); }
+  for (let i = 0; i < nC; i++) { c.fillStyle = palette[i].liteBody; c.fill(body[i]); }
+  c.fillStyle = "#00002a";
+  for (let i = 0; i < dark.length; i++) { c.globalAlpha = DARK_STEPS[i]; c.fill(dark[i]); }
+  c.fillStyle = "#fff";
+  for (let i = 0; i < lit.length; i++) { c.globalAlpha = LIT_STEPS[i]; c.fill(lit[i]); }
+  for (let i = 0; i < glint.length; i++) { c.globalAlpha = GLINT_STEPS[i]; c.fill(glint[i]); }
+  c.globalAlpha = 1;
+  for (let i = 0; i < nC; i++) { c.strokeStyle = palette[i].liteRim; c.stroke(body[i]); }
+}
+
 const wedge = document.createElement("canvas"), wctx = wedge.getContext("2d");
 const PAD = 3;                              // device pixels of margin around the wedge image
 const visible = [];
@@ -1474,7 +1531,7 @@ function draw() {
   }
 
   // render the wedge once, in wedge-local pixels (apex at PAD,PAD; lower edge along +x)
-  const ww = Math.ceil(Rp * dpr) + 2 * PAD, wh = Math.ceil(Rp * st * dpr) + 2 * PAD;
+  const ww = Math.ceil(Rp * dpr) + 2 * PAD, wh = Math.ceil(Rp * Math.min(1, st + 0.01) * dpr) + 2 * PAD;
   if (wedge.width !== ww || wedge.height !== wh) { wedge.width = ww; wedge.height = wh; }
   wctx.setTransform(1, 0, 0, 1, 0, 0);
   // the light behind the glass: warm white at the centre, cooler toward the rim
@@ -1487,19 +1544,27 @@ function draw() {
   wctx.translate(PAD, PAD); wctx.scale(s * dpr, s * dpr); wctx.rotate(beta); wctx.translate(0, -sim.radius);
   wctx.lineWidth = 1 / (s * dpr);
   wctx.lineJoin = "round";
-  wctx.globalCompositeOperation = "multiply";
-  for (const b of visible) drawDepth(wctx, b, palette[b.ci]);
-  const lite = QUALITY[perf.level].lite;
-  for (const b of visible) drawGlass(wctx, b, palette[b.ci], lite);
+  if (QUALITY[perf.level].lite) drawGlassBatched(wctx, visible);
+  else {
+    wctx.globalCompositeOperation = "multiply";
+    for (const b of visible) drawDepth(wctx, b, palette[b.ci]);
+    for (const b of visible) drawGlass(wctx, b, palette[b.ci], false);
+  }
+  // Cut the image down to the wedge itself (slightly wider, to hide the seams), so that placing
+  // the 2N reflections needs no clipping: just one image draw each.
+  const eps = 0.6 / Rp;
+  wctx.setTransform(1, 0, 0, 1, 0, 0);
+  wctx.globalCompositeOperation = "destination-in";
+  wctx.beginPath(); wctx.moveTo(PAD - 1, PAD - 1); wctx.arc(PAD, PAD, Rp * dpr + PAD, -eps, th + eps); wctx.closePath();
+  wctx.fillStyle = "#000"; wctx.fill();
+  wctx.globalCompositeOperation = "source-over";
 
   ctx.translate(W / 2, H / 2);
   ctx.rotate(state.angle - Math.PI / 2);                // the image turns with the tube
-  const eps = 0.6 / Rp;                                 // overlap sectors slightly to hide seams
   for (let k = 0; k < 2 * N; k++) {
     ctx.save();
     if (k & 1) { ctx.rotate((k + 1) * th); ctx.scale(1, -1); }
     else ctx.rotate(k * th);
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, Rp, -eps, th + eps); ctx.closePath(); ctx.clip();
     ctx.drawImage(wedge, -PAD / dpr, -PAD / dpr, ww / dpr, wh / dpr);
     ctx.restore();
   }
@@ -1520,7 +1585,9 @@ function drawInset(th) {
   ictx.strokeStyle = "#4a506c"; ictx.stroke();
   ictx.fillStyle = "#4a506c";
   for (const p of paddles) { updateWorld(p); tracePath(ictx, p.parts[0].wv); ictx.fill(); }
-  for (const b of bodies) { tracePath(ictx, b.outline); ictx.fillStyle = palette[b.ci].flat; ictx.fill(); }
+  const byColour = palette.map(() => new Path2D());
+  for (const b of bodies) poly(byColour[b.ci], b.outline);
+  for (let i = 0; i < palette.length; i++) { ictx.fillStyle = palette[i].flat; ictx.fill(byColour[i]); }
   // the wedge the mirrors look at
   ictx.beginPath(); ictx.moveTo(0, Rd);
   ictx.arc(0, Rd, R, -Math.PI / 2 - th / 2, -Math.PI / 2 + th / 2); ictx.closePath();
